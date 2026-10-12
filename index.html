@@ -1,0 +1,1529 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zepto Sale Tracker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: header with upload, sticky tab bar, then per-tab grids of cards and charts. Plum ground, magenta lead series. */
+:root{
+  --bg:#F6F3FA; --panel:#FFFFFF; --panel2:#EFE9F7; --line:#DCD2EB;
+  --fg:#241638; --muted:#6B5C85; --accent:#C2185B; --accent2:#5B2A9D; --good:#1E8E5A; --bad:#C8402B;
+  --pre:#9C8FB8;
+  --c1:#C2185B; --c2:#5B2A9D; --c3:#0E8F8F; --c4:#D98A00; --c5:#2D6FD6; --c6:#7A9A1E; --c7:#8A7FA3; --c8:#B5651D; --c9:#2E8B57; --c10:#8E44AD; --c11:#D35400; --c12:#16A085;
+  --display:'Bricolage Grotesque',system-ui,sans-serif; --body:'Figtree',system-ui,sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#150C24; --panel:#1E1233; --panel2:#2A1A47; --line:#3A2860;
+  --fg:#F2EBFB; --muted:#A998C7; --accent:#FF4F9A; --accent2:#9B6BFF; --good:#4CD59B; --bad:#FF7A5F; --pre:#6E5A98;
+  --c1:#FF4F9A; --c2:#9B6BFF; --c3:#3CCFCF; --c4:#FFB547; --c5:#6FA8FF; --c6:#B6D45A; --c7:#8A7FA3; --c8:#E8A15A; --c9:#6FD09A; --c10:#C792EA; --c11:#FF9B6B; --c12:#5ED3C0; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#150C24; --panel:#1E1233; --panel2:#2A1A47; --line:#3A2860;
+  --fg:#F2EBFB; --muted:#A998C7; --accent:#FF4F9A; --accent2:#9B6BFF; --good:#4CD59B; --bad:#FF7A5F; --pre:#6E5A98;
+  --c1:#FF4F9A; --c2:#9B6BFF; --c3:#3CCFCF; --c4:#FFB547; --c5:#6FA8FF; --c6:#B6D45A; --c7:#8A7FA3; --c8:#E8A15A; --c9:#6FD09A; --c10:#C792EA; --c11:#FF9B6B; --c12:#5ED3C0; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);padding-inline:clamp(16px,4vw,40px);padding-block:28px 48px}
+.wrap{max-width:1240px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:16px;padding-bottom:18px}
+.eyebrow{font:600 11px var(--mono);letter-spacing:.12em;color:var(--accent);text-transform:uppercase}
+h1{font:700 clamp(28px,5vw,40px)/1.05 var(--display);margin:6px 0 0;text-wrap:balance}
+.sub{color:var(--muted);font-size:13px;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gap{color:var(--bad)}
+.up{text-align:right}
+[hidden]{display:none!important}
+.alerts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:18px}
+.alert{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.alert h3{font:700 14px var(--display);margin:0 0 2px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.alert .cnt{font:600 20px var(--mono)}.alert .cnt.bad{color:var(--bad)}.alert .cnt.ok{color:var(--good)}
+.alert .sub2{font-size:11.5px;color:var(--muted);margin-bottom:8px}
+.alert ul{list-style:none;margin:0;padding:0}
+.alert li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:12.5px}
+.alert li .n{min-width:0}.alert li .n b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.alert li .n span{color:var(--muted);font-size:11px}
+.btn.sm{padding:3px 9px;font-size:11.5px;white-space:nowrap}
+.health{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.hc{flex:1 1 220px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:12px;color:var(--muted);line-height:1.5}
+.hc b{color:var(--fg)}.hc .bad{color:var(--bad);font-weight:600}.hc .ok{color:var(--good);font-weight:600}
+.flag{font-size:10px;font-weight:600;padding:1px 7px;border-radius:20px;background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad);white-space:nowrap;display:inline-block;margin:1px 2px 1px 0}
+.report{white-space:pre-wrap;font:12.5px/1.55 var(--mono);background:var(--panel2);border-radius:10px;padding:16px 18px;max-height:560px;overflow:auto;margin:10px 0 0}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 14px;margin-top:10px}
+.formgrid label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.formgrid .mapin{width:100%}
+.formgrid .span2{grid-column:span 2}
+@media(max-width:560px){.formgrid .span2{grid-column:auto}}
+tr.od td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
+.mapadd{align-items:flex-end}.mapadd label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+.btn.danger:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);border-color:var(--bad)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tool input[type=search]{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:500 13px var(--body);width:210px}
+.tool input[type=search]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+tr.tot td{font-weight:600;border-top:2px solid var(--line);border-bottom:0;background:var(--panel2)}
+.picker{position:relative}
+.sugg{position:absolute;z-index:20;top:calc(100% + 4px);left:0;min-width:360px;max-width:92vw;max-height:330px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:4px}
+.sugg .h{font:600 10px var(--mono);letter-spacing:.08em;color:var(--muted);padding:8px 10px 2px;text-transform:uppercase}
+.sugg button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:8px 10px;color:var(--fg);font:500 13px var(--body);cursor:pointer}
+.sugg button:hover,.sugg button:focus-visible{background:var(--panel2);outline:none}
+.chips .sel{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:4px 6px 4px 10px;font:600 12px var(--body)}
+.chips .sel i{width:11px;height:11px;border-radius:50%;flex:none}
+.chips .sel button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;padding:0 5px;border-radius:50%}
+.chips .sel button:hover{color:var(--bad)}
+.chip.neww{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
+.tool input[type=date]{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:500 13px var(--body)}
+.tool input[type=date]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.mapin{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:500 13px var(--body);width:170px}
+.mapin.num{width:96px;text-align:right}
+.mapin:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+tr.chgd td{background:color-mix(in srgb,var(--accent2) 12%,transparent)}
+.st{font-size:11px;font-weight:600;color:var(--bad);white-space:nowrap}.st.ok{color:var(--good)}
+#mapMsg{font-size:13px}
+.btn{display:inline-block;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font:600 13px var(--body);cursor:pointer;text-decoration:none}
+.btn:hover{border-color:var(--accent)}.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dl{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px;align-items:center;font-size:12px;color:var(--muted)}
+.filter{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;padding:12px 0 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.filter input[type=date]{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:500 13px var(--body)}
+.filter input:focus-visible,.chips button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:20px;padding:5px 12px;font:600 12px var(--body);cursor:pointer}
+.chips button[aria-pressed="true"]{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.filter .rn{font:500 12px var(--mono);color:var(--muted)}
+.basis{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:13px;color:var(--muted)}
+.basis button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:20px;padding:6px 14px;font:600 13px var(--body);cursor:pointer}
+.basis button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.basis button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.upload{display:inline-block;background:var(--accent);color:#fff;font:600 13px var(--body);padding:9px 14px;border-radius:8px;cursor:pointer}
+.upload:hover{filter:brightness(1.08)}
+.upmsg{font-size:12px;color:var(--muted);min-height:16px;margin-top:6px}
+.upmsg.err{color:var(--bad)}
+body.drag{outline:3px dashed var(--accent);outline-offset:-8px}
+nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px;overflow-x:auto;padding-block:6px}
+nav button{background:none;border:0;color:var(--muted);font:600 14px var(--body);padding:9px 16px;border-radius:8px;cursor:pointer;white-space:nowrap}
+nav button[aria-selected="true"]{background:var(--panel2);color:var(--fg)}
+nav button:focus-visible,select:focus-visible,th:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+select{max-width:100%;min-width:0;text-overflow:ellipsis;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:500 13px var(--body)}
+.tool{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:16px;font-size:13px;color:var(--muted)}
+.tab[hidden]{display:none}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:18px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+.kpi .l{font-size:12px;color:var(--muted);margin-bottom:8px}
+.kpi .v{font:600 clamp(20px,2.4vw,26px) var(--mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kpi .s{font-size:12px;color:var(--muted);margin-top:6px}
+.chg{font-weight:600;font-variant-numeric:tabular-nums}.pos{color:var(--good)}.neg{color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
+.grid .wide{grid-column:1/-1}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;min-width:0}
+h2{font:700 18px var(--display);margin:0}
+.note{font-size:12px;color:var(--muted);margin:4px 0 12px;line-height:1.45}
+.chart{position:relative;height:280px}
+.chart.tall{height:380px}
+.insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:18px}
+.ins{border-left:3px solid var(--accent);padding:2px 0 2px 12px;font-size:13px;line-height:1.5}
+.ins b{font-family:var(--mono)}
+.tscroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th{font:600 11px var(--mono);letter-spacing:.04em;color:var(--muted);text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;user-select:none}
+#allSku th[data-k]{cursor:pointer}
+th:first-child,td:first-child{text-align:left}
+th.l,td.l{text-align:left}
+td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+td.n{white-space:normal;min-width:180px;max-width:300px;text-align:left}
+tr:last-child td{border-bottom:0}
+.chip{font-size:10.5px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap}
+.chip.rise{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
+.chip.slip{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.chip.flat{background:var(--panel2);color:var(--muted)}
+.tag{font-size:9.5px;padding:1px 7px;border-radius:20px;background:var(--panel2);color:var(--accent2);white-space:nowrap}
+.sku{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.sku:last-child{border-bottom:0}
+.rank{font:12px var(--mono);color:var(--muted);width:20px}
+.sku .m{flex:1;min-width:0}
+.sku .t{display:flex;gap:8px;align-items:center;margin-bottom:5px}
+.sku .nm{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{height:5px;background:var(--panel2);border-radius:3px;overflow:hidden}.fill{height:100%;background:var(--accent);border-radius:3px}
+.sku .r{text-align:right;min-width:150px}
+.sku .g{font:600 13px var(--mono);font-variant-numeric:tabular-nums}
+.sku .u{font-size:10.5px;color:var(--muted);margin-top:2px}
+.notice{margin-top:16px;background:var(--panel2);border-radius:8px;padding:10px 14px;font-size:12.5px;color:var(--muted);line-height:1.5}
+.notice b{color:var(--accent)}
+footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px;line-height:1.5}
+</style>
+<div class="wrap">
+<header>
+  <div>
+    <div class="eyebrow">Ugaoo × Zepto</div>
+    <h1>Sale Tracker</h1>
+    <div class="sub" id="dataStatus"></div>
+    <div class="basis" role="group" aria-label="Value basis"><span>Show as</span><button data-b="qty">Qty sold</button><button data-b="lp">LP value</button><button data-b="sp">SP value</button><button data-b="gmv">GMV (reported)</button></div>
+    <div class="sub" id="basisNote"></div>
+  </div>
+  <div class="up"><label class="upload" for="file">Upload daily sales CSV</label><input id="file" type="file" accept=".csv" multiple hidden><div class="upmsg" id="upmsg" role="status">Drop CSV files anywhere on the page</div><div class="dl"><span>Download selected dates</span><a class="btn" id="dlLines" href="#">Line items (CSV)</a><a class="btn" id="dlXlsx" href="#">Excel report</a></div></div>
+</header>
+<div class="filter" id="filter" role="group" aria-label="Date filter">
+  <span>Dates</span><input type="date" id="dFrom" aria-label="From date"><span>to</span><input type="date" id="dTo" aria-label="To date">
+  <div class="chips" id="rangeChips"></div><span class="rn" id="rangeNote"></span>
+</div>
+<div class="filter" id="ctBar" role="group" aria-label="Report period" hidden>
+  <span>Report end date</span><input type="date" id="ctEnd" aria-label="Report end date">
+  <span>Period</span><select id="ctN" aria-label="Period length"><option value="7">7 days</option><option value="14">14 days</option><option value="28">28 days</option></select>
+  <span class="rn" id="ctRange"></span>
+  <span style="margin-left:auto">Growing / declining at</span><input type="number" id="ctThr" min="1" max="90" step="1" style="width:64px" class="mapin num" aria-label="Growth threshold percent"><span>%</span>
+  <span>Low stock under</span><input type="number" id="ctCover" min="1" max="60" step="1" style="width:64px" class="mapin num" aria-label="Minimum days of cover"><span>days</span>
+  <span>Default target ROAS</span><input type="number" id="ctRoas" min="0.1" step="0.1" style="width:70px" class="mapin num" aria-label="Default target ROAS"><span>x</span>
+</div>
+<nav id="nav" role="tablist">
+  <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+  <button role="tab" data-tab="ct" aria-selected="false">Control Tower</button>
+  <button role="tab" data-tab="growth" aria-selected="false">Growth</button>
+  <button role="tab" data-tab="skus" aria-selected="false">SKUs</button>
+  <button role="tab" data-tab="cat" aria-selected="false">Categories</button>
+  <button role="tab" data-tab="trend" aria-selected="false">Trend</button>
+  <button role="tab" data-tab="bau" aria-selected="false">BAU vs Sale</button>
+  <button role="tab" data-tab="sale" aria-selected="false">Sale</button>
+  <button role="tab" data-tab="sa" aria-selected="false">SKU Analysis</button>
+  <button role="tab" data-tab="ads" aria-selected="false">Ads</button>
+  <button role="tab" data-tab="inv" aria-selected="false">Inventory</button>
+  <button role="tab" data-tab="act" aria-selected="false">Actions</button>
+  <button role="tab" data-tab="map" aria-selected="false">Mapping</button>
+</nav>
+
+<div class="tab" id="t-overview">
+  <div class="kpis" id="ovKpis"></div>
+  <div class="kpis" id="ovKpis2"></div>
+  <div class="insights" id="ovIns"></div>
+  <div class="grid">
+    <section class="wide"><h2>Daily sales</h2><div class="note">Bars are each day. The line is the 7-day average, which smooths out spikes and shows the real direction.</div><div class="chart tall"><canvas id="cDaily" role="img" aria-label="Daily sales with 7-day average"></canvas></div></section>
+
+    <section class="wide"><h2>Category mix by week</h2><div class="note" id="catMixNote"></div><div class="chart" style="height:340px"><canvas id="cCat" role="img" aria-label="Weekly sales by category"></canvas></div></section>
+  </div>
+</div>
+
+<div class="tab" id="t-ct" hidden>
+  <div class="note" id="ctNote" style="margin-top:12px"></div>
+  <div class="kpis" id="ctKpis"></div>
+  <div class="health" id="ctHealth"></div>
+  <h2 style="margin-top:22px">Action alerts</h2>
+  <div class="alerts" id="ctAlerts"></div>
+  <div class="grid">
+    <section class="wide"><h2>Sales trend</h2><div class="note" id="ctTrendNote"></div><div class="chart"><canvas id="ctTrend" role="img" aria-label="Daily sales, current period against previous period"></canvas></div></section>
+    <section><h2>Category sales</h2><div class="note">Sales (GMV) in the current period against the previous one.</div><div class="chart"><canvas id="ctCat" role="img" aria-label="Category sales, current and previous period"></canvas></div></section>
+    <section><h2>Top 10 SKUs</h2><div class="note">Biggest sellers in the current period.</div><div class="chart"><canvas id="ctTop" role="img" aria-label="Top 10 SKUs by sales"></canvas></div></section>
+    <section><h2>Top performers</h2><div class="note">Largest sales increases against the previous period.</div><div class="tscroll" id="ctGain"></div></section>
+    <section><h2>Drainers</h2><div class="note">Largest sales losses, with the most likely cause from your stock, ads and price data.</div><div class="tscroll" id="ctLoss"></div></section>
+    <section><h2>Top 10 drainers</h2><div class="note">Sales lost against the previous period.</div><div class="chart"><canvas id="ctDrain" role="img" aria-label="Top 10 drainers"></canvas></div></section>
+    <section><h2>ROAS</h2><div class="note" id="ctRoasNote"></div><div class="chart"><canvas id="ctRoasC" role="img" aria-label="ROAS by SKU against target"></canvas></div></section>
+    <section class="wide"><h2>Days of cover</h2><div class="note" id="ctCoverNote"></div><div class="chart"><canvas id="ctCover" role="img" aria-label="Days of stock cover by SKU"></canvas></div></section>
+    <section class="wide"><h2>Weekly review</h2><div class="note">Builds the Ugaoo × Zepto weekly review from this period's numbers and your Action tracker. Check it, then copy or download.</div>
+      <div class="tool" style="margin:0"><button class="btn primary" id="wrBuild" type="button">Generate weekly review</button><button class="btn" id="wrCopy" type="button" hidden>Copy text</button><button class="btn" id="wrDl" type="button" hidden>Download (.txt)</button><span id="wrMsg" class="note" role="status"></span></div>
+      <pre class="report" id="wrOut" hidden></pre></section>
+  </div>
+</div>
+
+<div class="tab" id="t-sa" hidden>
+  <div class="tool"><input type="search" id="saQ" placeholder="Search SKU name" aria-label="Search SKU"><select id="saCat" aria-label="Category"></select>
+    <select id="saStat" aria-label="Status"><option value="">All statuses</option><option>Growing</option><option>Declining</option><option>Stable</option><option>New Product</option><option>No Current Sales</option></select>
+    <select id="saFlag" aria-label="Flag"><option value="">All flags</option><option value="any">Any flag</option><option>Low stock</option><option>Out of stock</option><option>Ad spend, no sales</option><option>ROAS below target</option><option>Below unit target</option></select>
+    <select id="saSort" aria-label="Sort by"><option value="abs">Biggest absolute change</option><option value="gain">Biggest gain</option><option value="loss">Biggest loss</option><option value="sales">Highest sales</option><option value="cover">Lowest days of cover</option><option value="roas">Lowest ROAS</option><option value="name">SKU name A to Z</option></select>
+    <button class="btn" id="saDl" type="button">Download (CSV)</button></div>
+  <div class="note" id="saNote" style="margin-top:8px"></div>
+  <section style="margin-top:10px"><div class="tscroll" id="saTable"></div></section>
+</div>
+
+<div class="tab" id="t-ads" hidden>
+  <section style="margin-top:16px"><h2>Upload advertising data</h2>
+    <div class="note">Two kinds of report work. <b>SKU-level:</b> one row per date, SKU and campaign (Date, Zepto SKU ID, Campaign, Ad Spend, Attributed Sales or Revenue). <b>Campaign summary</b> like Zepto's download, one row per campaign with Spend, Revenue, Clicks, Orders and Status but no dates: enter the dates it covers below, and each campaign's totals are spread evenly across those days. Uploading the same dates again replaces them.</div>
+    <div class="tool" style="margin:0"><label>Report covers, from <input type="date" id="adsFrom" aria-label="Report covers from"></label><label>to <input type="date" id="adsTo" aria-label="Report covers to"></label><label class="btn" for="adsFile">Choose ads file (.csv or .xlsx)</label><input id="adsFile" type="file" accept=".csv,.xlsx" hidden><a class="btn" href="/api/template?kind=ads">Download template</a></div>
+    <div class="note" id="adsMsg" role="status" style="margin-top:8px"></div></section>
+  <div class="kpis" id="adsKpis"></div>
+  <div class="grid">
+    <section><h2 id="adsRoasTitle">ROAS by SKU</h2><div class="note" id="adsRoasNote"></div><div class="chart"><canvas id="adsRoas" role="img" aria-label="ROAS by SKU"></canvas></div></section>
+    <section><h2>Spend and attributed sales by day</h2><div class="note" id="adsDailyNote"></div><div class="chart"><canvas id="adsDaily" role="img" aria-label="Daily ad spend and attributed sales"></canvas></div></section>
+    <section class="wide"><h2>By SKU</h2><div class="tscroll" id="adsSku"></div></section>
+    <section class="wide"><h2>By campaign</h2><div class="tscroll" id="adsCamp"></div></section>
+  </div>
+</div>
+
+<div class="tab" id="t-inv" hidden>
+  <section style="margin-top:16px"><h2>Upload an inventory snapshot</h2>
+    <div class="note">Sellable stock by SKU and location: SKU ID, Location, Sellable Stock, Inbound Units, and a Snapshot Date if the file has one. Each upload is kept as its own snapshot so you can look back at stockouts. Sellable stock must be units available for sale, not total physical stock.</div>
+    <div class="tool" style="margin:0"><label>Snapshot date (used when the file has no date) <input type="date" id="invDate" aria-label="Snapshot date"></label><label class="btn" for="invFile">Choose stock file (.csv or .xlsx)</label><input id="invFile" type="file" accept=".csv,.xlsx" hidden><a class="btn" href="/api/template?kind=inventory">Download template</a></div>
+    <div class="note" id="invMsg" role="status" style="margin-top:8px"></div></section>
+  <div class="kpis" id="invKpis"></div>
+  <div class="grid">
+    <section class="wide"><h2>Lowest days of cover</h2><div class="note" id="invCoverNote"></div><div class="chart"><canvas id="invCoverC" role="img" aria-label="Days of cover for the lowest SKUs"></canvas></div></section>
+    <section class="wide"><h2>Stock by SKU</h2><div class="tool" style="margin:0 0 6px"><input type="search" id="invQ" placeholder="Search SKU name" aria-label="Search SKU"><select id="invCat" aria-label="Category"></select><select id="invStat" aria-label="Stock status"><option value="">All stock statuses</option><option>Out of stock</option><option>Low stock</option><option>OK</option><option>Overstock</option><option>No sales</option><option>Not in snapshot</option></select></div><div class="tscroll" id="invTable"></div></section>
+    <section><h2>Stock by location</h2><div class="tscroll" id="invLoc"></div></section>
+    <section><h2>One SKU over time</h2><div class="tool" style="margin:0 0 6px"><select id="invSku" aria-label="SKU"></select></div><div class="note" id="invSkuNote"></div><div class="chart"><canvas id="invHistC" role="img" aria-label="Stock history for the chosen SKU"></canvas></div><div class="tscroll" id="invSkuLoc" style="margin-top:8px"></div></section>
+  </div>
+</div>
+
+<div class="tab" id="t-act" hidden>
+  <div class="kpis" id="actKpis"></div>
+  <div class="tool"><button class="btn primary" id="actNew" type="button">Add action</button>
+    <select id="actStatusF" aria-label="Status filter"><option value="active">Open, in progress and blocked</option><option value="all">All statuses</option><option>Open</option><option>In Progress</option><option>Blocked</option><option>Completed</option></select>
+    <input type="search" id="actQ" placeholder="Search SKU, owner or issue" aria-label="Search actions"><button class="btn" id="actDl" type="button">Download (CSV)</button><span id="actMsg" class="note" role="status"></span></div>
+  <section id="actForm" style="margin-top:12px" hidden>
+    <h2 id="actFormTitle">Add action</h2>
+    <div class="note">Prioritise by expected sales impact, confidence in the root cause and effort, not by growth percentage alone.</div>
+    <div class="formgrid">
+      <label>Week start<input class="mapin" type="date" id="afWeek"></label>
+      <label class="span2">SKU<input class="mapin" list="afSkuList" id="afSku" placeholder="Start typing a SKU name" autocomplete="off"><datalist id="afSkuList"></datalist></label>
+      <label>Issue type<select class="mapin" id="afIssue"></select></label>
+      <label class="span2">Root cause<input class="mapin" id="afCause" placeholder="What is driving this?"></label>
+      <label class="span2">Proposed action<input class="mapin" id="afAction" placeholder="What will we do?"></label>
+      <label>Expected sales impact (₹)<input class="mapin num" type="number" step="1" id="afExp"></label>
+      <label>Owner<input class="mapin" id="afOwner"></label>
+      <label>Due date<input class="mapin" type="date" id="afDue"></label>
+      <label>Status<select class="mapin" id="afStatus"><option>Open</option><option>In Progress</option><option>Blocked</option><option>Completed</option></select></label>
+      <label>Actual impact (₹)<input class="mapin num" type="number" step="1" id="afAct"></label>
+      <label class="span2">Learning<input class="mapin" id="afLearn" placeholder="What did we learn?"></label>
+    </div>
+    <div class="tool"><button class="btn primary" id="afSave" type="button">Save action</button><button class="btn" id="afCancel" type="button">Cancel</button><span class="note" id="afMsg" role="status" style="color:var(--bad)"></span></div>
+  </section>
+  <section style="margin-top:14px"><div class="tscroll" id="actTable"></div></section>
+</div>
+
+<div class="tab" id="t-growth" hidden>
+  <div class="tool">Compare the last <select id="selR" aria-label="Comparison days"><option value="7">7 days</option><option value="14">14 days</option></select> with the same number of days before</div>
+  <div class="kpis" id="grKpis"></div>
+  <div class="grid">
+    <section class="wide"><h2>Day on day growth</h2><div class="note">Each bar is that day's sales compared with the day before. Green is up, red is down.</div><div class="chart"><canvas id="cDod" role="img" aria-label="Day on day growth"></canvas></div></section>
+    <section><h2>Week on week growth</h2><div class="note">sales in each 7-day block (bars) and its change on the block before (line).</div><div class="chart"><canvas id="cWow" role="img" aria-label="Week on week sales and growth"></canvas></div></section>
+    <section><h2>Month on month growth</h2><div class="note" id="momNote"></div><div class="chart"><canvas id="cMom" role="img" aria-label="Units per day by month"></canvas></div></section>
+    <section class="wide"><h2>Cities, recent vs before</h2><div class="note" id="cityNote"></div><div class="chart tall"><canvas id="cCity" role="img" aria-label="City growth"></canvas></div></section>
+  </div>
+</div>
+
+<div class="tab" id="t-skus" hidden>
+  <div class="tool">
+    <span>Rank best sellers by</span><select id="selK" aria-label="Ranking range"><option value="7">last 7 days</option><option value="14">last 14 days</option><option value="30" selected>last 30 days</option><option value="0">all data</option></select>
+    <span>Trend compares last</span><select id="selR2" aria-label="Comparison days"><option value="7">7 days</option><option value="14">14 days</option></select><span>with the days before</span>
+  </div>
+  <div class="grid">
+    <section><h2>Best sellers</h2><div class="note" id="bestNote"></div><div id="best"></div></section>
+    <section><h2>Rising SKUs</h2><div class="note" id="riseNote"></div><div id="rise"></div></section>
+    <section class="wide"><h2>Former best sellers that are slipping</h2><div class="note" id="slipNote"></div><div class="tscroll" id="slip"></div></section>
+    <section><h2>Top 5 trend</h2><div class="note">7-day average sales for the five biggest SKUs. Lines that bend down are losing steam.</div><div class="chart"><canvas id="cTop5" role="img" aria-label="Top five SKU trends"></canvas></div></section>
+    <section><h2>How concentrated is the business</h2><div class="note" id="paretoNote"></div><div class="chart"><canvas id="cPareto" role="img" aria-label="SKU concentration"></canvas></div></section>
+    
+    <section class="wide"><h2>All SKUs</h2>
+      <div class="tool" style="margin:6px 0 4px"><span>Period A</span><input type="date" id="paFrom" aria-label="Period A from"><span>to</span><input type="date" id="paTo" aria-label="Period A to">
+        <span>compared with period B</span><input type="date" id="pbFrom" aria-label="Period B from"><span>to</span><input type="date" id="pbTo" aria-label="Period B to"></div>
+      <div class="tool" style="margin:6px 0 4px"><span>Quick pick</span><div class="chips" id="cmpPresets"><button type="button" data-k="7">Last 7 vs previous 7</button><button type="button" data-k="14">Last 14 vs previous 14</button><button type="button" data-k="30">Last 30 vs previous 30</button></div></div>
+      <div class="tool" style="margin:6px 0 4px"><input type="search" id="tQ" placeholder="Search SKU name" aria-label="Search SKU">
+        <select id="tCat" aria-label="Category"></select>
+        <select id="tStat" aria-label="Status"><option value="">All statuses</option><option value="rise">Rising</option><option value="slip">Slipping</option><option value="flat">Steady</option><option value="new">New</option><option value="stopped">Stopped</option><option value="low">Low volume</option></select>
+        <select id="tSort" aria-label="Sort by"><option value="growth_desc">Highest growth first</option><option value="growth_asc">Lowest growth first</option><option value="gain">Biggest gain (change)</option><option value="drop">Biggest drop (change)</option><option value="qty_gain">Biggest qty gain (delta)</option><option value="qty_drop">Biggest qty drop (delta)</option><option value="qty_now">Highest qty now</option><option value="drr_now">Highest DRR now</option><option value="drr_before">Highest DRR before</option><option value="qty_before">Highest qty before</option><option value="" hidden>Sorted by column heading</option><option value="name">SKU name A to Z</option></select>
+        <button class="btn" id="dlSkus" type="button">Download (CSV)</button></div>
+      <div class="note" id="allNote"></div>
+      <div class="tscroll" id="allSku"></div></section>
+  </div>
+</div>
+
+<div class="tab" id="t-cat" hidden>
+  <div class="tool"><span>Period A</span><input type="date" id="caFrom" aria-label="Period A from"><span>to</span><input type="date" id="caTo" aria-label="Period A to">
+    <span>compared with period B</span><input type="date" id="cbFrom" aria-label="Period B from"><span>to</span><input type="date" id="cbTo" aria-label="Period B to"></div>
+  <div class="tool" style="margin-top:8px"><span>Quick pick</span><div class="chips" id="catPresets"><button type="button" data-k="7">Last 7 vs previous 7</button><button type="button" data-k="14">Last 14 vs previous 14</button><button type="button" data-k="30">Last 30 vs previous 30</button></div>
+    <span>Sort by</span><select id="selCatSort" aria-label="Sort categories"><option value="change">biggest change</option><option value="growth">growth %</option><option value="size">size</option></select>
+    <button class="btn" id="dlCat" type="button">Download (CSV)</button></div>
+  <div class="note" id="catNote" style="margin-top:10px"></div>
+  <div class="kpis" id="catKpis"></div>
+  <div class="grid">
+    <section class="wide"><h2>Growth and degrowth by category</h2><div class="note" id="catGrowthNote"></div><div class="chart tall"><canvas id="cCatGrowth" role="img" aria-label="Growth percentage by category"></canvas></div></section>
+    <section><h2>Before against selected dates</h2><div class="note" id="catCmpNote"></div><div class="chart"><canvas id="cCatCmp" role="img" aria-label="Per day value by category, before and selected"></canvas></div></section>
+    <section><h2>Trend by category</h2><div class="note">7-day average per day for the six biggest categories, across all uploaded days.</div><div class="chart"><canvas id="cCatTrend" role="img" aria-label="Category trends"></canvas></div></section>
+    <section class="wide"><h2>Inside a category</h2><div class="tool" style="margin:0 0 6px"><span>Category</span><select id="selCatDrill" aria-label="Category to drill into"></select></div><div class="note" id="catSkuNote"></div><div class="chart tall"><canvas id="cCatSku" role="img" aria-label="SKU change inside the category"></canvas></div></section>
+    <section class="wide"><h2>All categories</h2><div class="tscroll" id="catTable"></div></section>
+  </div>
+</div>
+
+<div class="tab" id="t-trend" hidden>
+  <div class="tool" style="margin-bottom:0">
+    <div class="picker"><input type="search" id="trQ" placeholder="Search a SKU or category to add" autocomplete="off" aria-label="Search a SKU or category to add"><div class="sugg" id="trSugg" hidden></div></div>
+    <button class="btn" type="button" data-q="sku5">Top 5 SKUs</button><button class="btn" type="button" data-q="cat5">Top 5 categories</button><button class="btn" type="button" data-q="plant">Plant vs Non-plant</button><button class="btn" type="button" data-q="clear">Clear all</button>
+  </div>
+  <div class="chips" id="trChips" style="margin-top:12px"></div>
+  <div class="tool"><span>Show</span><select id="trMet" aria-label="What to show"><option value="qty">Qty sold</option><option value="lp">LP value</option><option value="sp">SP value</option><option value="gmv">GMV</option></select>
+    <span>Smooth</span><select id="trSm" aria-label="Smoothing"><option value="1">Daily</option><option value="3">3-day average</option><option value="7">7-day average</option></select>
+    <span>Scale</span><select id="trScale" aria-label="Scale"><option value="actual">Actual numbers</option><option value="rel">Relative (each line's own average = 100)</option></select></div>
+  <div class="note" id="trNote" style="margin-top:6px"></div>
+  <section style="margin-top:10px"><div class="chart" style="height:480px"><canvas id="cTrend" role="img" aria-label="Trend lines for the chosen SKUs and categories"></canvas></div></section>
+  <section style="margin-top:18px"><h2>Numbers behind the lines</h2><div class="tscroll" id="trTable"></div></section>
+</div>
+
+<div class="tab" id="t-bau" hidden>
+  <div class="tool">
+    <span>Compare the selected dates with BAU:</span>
+    <select id="selBau" aria-label="BAU days"><option value="other">all other days</option><option value="before">all days before</option><option value="b7">the 7 days before</option><option value="b14">the 14 days before</option></select>
+    <select id="selMeas" aria-label="BAU measure"><option value="avg">average day</option><option value="med">typical (median) day</option></select>
+    <span>Sort SKUs by</span>
+    <select id="selBauSort" aria-label="Sort SKUs"><option value="size">biggest sellers</option><option value="gain">biggest gain</option><option value="drop">biggest drop</option></select>
+    <button class="btn" id="dlBau" type="button">Download comparison (CSV)</button>
+  </div>
+  <div class="note" id="bauNote" style="margin-top:10px"></div>
+  <div class="kpis" id="bauKpis"></div>
+  <div class="grid">
+    <section class="wide"><h2>Day by day against BAU</h2><div class="note" id="bauDayNote"></div><div class="chart"><canvas id="cBauDay" role="img" aria-label="Daily values with selected dates and BAU line"></canvas></div></section>
+    <section class="wide"><h2>SKU wise: BAU against the selected dates</h2><div class="note" id="bauSkuNote"></div><div class="chart" style="height:600px"><canvas id="cBauSku" role="img" aria-label="Per day value by SKU, BAU and selected dates"></canvas></div></section>
+    <section class="wide"><h2>Where the change came from</h2><div class="note" id="bauDiffNote"></div><div class="chart tall"><canvas id="cBauDiff" role="img" aria-label="Extra over BAU by SKU"></canvas></div></section>
+    <section class="wide"><h2>All SKUs</h2><div class="note">Per day figures. Extra over BAU is the change per day times the number of selected days.</div><div class="tscroll" id="bauTable"></div></section>
+  </div>
+</div>
+
+<div class="tab" id="t-sale" hidden>
+  <div class="tool">Sale window <select id="selS" aria-label="Sale start"></select> to <select id="selE" aria-label="Sale end"></select><span id="saleSub"></span></div>
+  <div class="notice" id="notice"></div>
+  <div class="kpis" id="saleKpis"></div>
+  <div class="grid">
+    <section class="wide"><h2>Daily sales with sale window</h2><div class="note" id="dailyNote"></div><div class="chart"><canvas id="cSaleDaily" role="img" aria-label="Daily sales with sale window highlighted"></canvas></div></section>
+    <section><h2>Cumulative pace</h2><div class="note">Sale value added up day by day against what the baseline average would have given.</div><div class="chart"><canvas id="cPace" role="img" aria-label="Cumulative pace"></canvas></div></section>
+    <section><h2>Top cities in the sale</h2><div class="note">Sale-window sales, top 10 cities.</div><div class="chart"><canvas id="cSaleCity" role="img" aria-label="Top cities in sale window"></canvas></div></section>
+    <section class="wide"><h2>Hero SKUs in the sale</h2><div class="note">Top 10 by sales in the sale window, with LP and SP.</div><div id="saleSkus"></div></section>
+  </div>
+</div>
+<div class="tab" id="t-map" hidden>
+  <div class="tool">
+    <span>Show</span><select id="selMap" aria-label="Which SKUs to show"><option value="sales">SKUs that need attention and have sales</option><option value="need">All SKUs that need attention</option><option value="all">All SKUs</option><option value="deleted">Deleted SKUs (restore)</option></select>
+    <button class="btn" id="mapSave" type="button">Save changes</button><button class="btn" id="mapAddBtn" type="button">Add SKU</button><span id="mapMsg" role="status"></span>
+  </div>
+  <div class="tool" style="margin-top:10px">
+    <span>Whole sheet:</span>
+    <a class="btn" href="/api/master/export?fmt=xlsx">Download mapping sheet (Excel)</a>
+    <a class="btn" href="/api/master/export?fmt=csv">Download (CSV)</a>
+    <label class="btn" for="mapFile">Upload corrected sheet</label><input id="mapFile" type="file" accept=".csv,.xlsx" hidden>
+  </div>
+  <section id="mapAdd" style="margin-top:14px" hidden>
+    <h2>Add a new SKU</h2>
+    <div class="note">Use the Zepto product ID, the same SKU ID that appears in your sales file, so its sales line up as soon as they arrive. You can also add SKUs in bulk by adding rows to the downloaded mapping sheet.</div>
+    <div class="tool mapadd">
+      <label>SKU ID<input class="mapin" style="width:300px" id="addId" placeholder="Zepto SKU ID" autocomplete="off"></label>
+      <label>SKU name<input class="mapin" style="width:300px" id="addName" placeholder="e.g. Ugaoo Money Plant in Ibiza Pot" autocomplete="off"></label>
+      <label>Category<input class="mapin" list="catList" id="addCat" placeholder="Category" autocomplete="off"></label>
+      <label>LP<input class="mapin num" type="number" min="0" step="0.01" id="addLp"></label>
+      <label>SP<input class="mapin num" type="number" min="0" step="0.01" id="addSp"></label>
+      <button class="btn primary" id="addSave" type="button">Add SKU</button><button class="btn" id="addCancel" type="button">Cancel</button>
+    </div>
+    <div id="addMsg" class="note" role="status" style="color:var(--bad)"></div>
+  </section>
+  <section id="mapPreview" style="margin-top:14px" hidden></section>
+  <div class="note" id="mapNote" style="margin-top:10px"></div>
+  <section style="margin-top:14px"><div class="tscroll" id="mapTable"></div></section>
+  <datalist id="catList"></datalist>
+</div>
+<footer id="foot"></footer>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+let DATA,days,T,dayV,dayQ,histIds,S=0,E=0,R=7,K=30,TAB="overview",SORT={k:"gPct",d:-1},BASIS="lp",dayG,RAW,RANGE={mode:"all"},FROM,TO,LO=0,HI=0,BAUOPT="other",BAUMEAS="avg",BAUSORT="size",MAPVIEW="sales",EDITS={},GROW={ads:[],invDates:[],invLatest:[],invHist:{},actions:[]},PA=null,PB=null,PRESET=7,TCAT="",TSTAT="",TQ="";
+const $=id=>document.getElementById(id);
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const inr=n=>"₹"+Math.round(n).toLocaleString("en-IN");
+const num=n=>Math.round(n).toLocaleString("en-IN");
+const fv=n=>BASIS==="qty"?num(n):inr(n); // a value in the current view: units or rupees
+const fvd=n=>BASIS==="qty"?(Math.round(n*10)/10).toLocaleString("en-IN"):inr(n); // per-day values keep one decimal for units
+const minV=()=>BASIS==="qty"?10:1000;
+const pc=(n,d=1)=>n==null||!isFinite(n)?"n/a":(n>=0?"+":"")+n.toFixed(d)+"%";
+const chg=(a,b)=>b>0?(a-b)/b*100:null;
+const cc=n=>n==null?"":n>=0?"pos":"neg";
+const chgHtml=n=>`<span class="chg ${cc(n)}">${pc(n)}</span>`;
+const lbl=i=>!days[i]?"":new Date(days[i]+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"});
+const sum=(a,s,e)=>{let t=0;for(let i=Math.max(0,s);i<=e;i++)t+=a[i]||0;return t};
+const median=a=>{if(!a.length)return 0;const b=[...a].sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const C=()=>[1,2,3,4,5,6,7,8,9,10,11,12].map(i=>css("--c"+i));
+const tone=n=>n==null?"":n>=0?"var(--good)":"var(--bad)";
+
+/* ---------- data ---------- */
+function setData(d){
+  RAW=d;
+  try{const r=JSON.parse(localStorage.getItem("zrange"));if(r&&r.mode)RANGE=r}catch(e){}
+  applyRange();
+}
+function rangeBounds(){
+  const a=RAW.days,last=a[a.length-1],back=n=>[a[Math.max(0,a.length-n)],last];
+  if(RANGE.mode==="last7")return back(7);
+  if(RANGE.mode==="last14")return back(14);
+  if(RANGE.mode==="last30")return back(30);
+  if(RANGE.mode==="custom"&&RANGE.from&&RANGE.to){let f=RANGE.from,t2=RANGE.to;if(f>t2)[f,t2]=[t2,f];return[f<a[0]?a[0]:f,t2>last?last:t2]}
+  return[a[0],last];
+}
+// Every tab reads DATA, which is the selected date range cut out of RAW (the full history).
+function applyRange(){
+  const[f,t2]=rangeBounds();
+  let lo=RAW.days.findIndex(x=>x>=f),hi=-1;RAW.days.forEach((x,i)=>{if(x<=t2)hi=i});
+  if(lo<0||hi<lo){lo=0;hi=RAW.days.length-1}
+  LO=lo;HI=hi;
+  const sl=a=>a.slice(lo,hi+1);
+  DATA={days:sl(RAW.days),hist:RAW.hist,
+    skus:RAW.skus.map(s=>({...s,q:sl(s.q),g:sl(s.v),v:sl(s.v)})),
+    cities:RAW.cities.map(c=>({...c,q:sl(c.q),v:sl(c.v)}))};
+  days=DATA.days;T=days.length;FROM=days[0];TO=days[T-1];
+  applyBasis();
+  histIds=new Set();Object.values(RAW.hist||{}).forEach(m=>Object.keys(m).forEach(k=>histIds.add(k)));
+  let sv=null,ev=null;
+  try{const p=JSON.parse(localStorage.getItem("zsale2"));if(p){sv=p.s;ev=p.e}}catch(e){}
+  let si=days.indexOf(sv),ei=days.indexOf(ev);
+  if(si<0||ei<0||si>ei){si=ei=dayV.indexOf(Math.max(...dayV))}
+  S=si;E=ei;
+}
+function setRange(r){RANGE=r;try{localStorage.setItem("zrange",JSON.stringify(r))}catch(e){}applyRange();draw()}
+function renderFilter(){
+  const a=RAW.days,fd=d=>new Date(d+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"});
+  $("dFrom").min=$("dTo").min=a[0];$("dFrom").max=$("dTo").max=a[a.length-1];
+  $("dFrom").value=FROM;$("dTo").value=TO;
+  const months=[...new Set(a.map(d=>d.slice(0,7)))];
+  const presets=[["all","All time"],["last7","Last 7 days"],["last14","Last 14 days"],["last30","Last 30 days"]];
+  const mb=k=>{const ds=a.filter(d=>d.startsWith(k));return{k,from:ds[0],to:ds[ds.length-1],n:ds.length}};
+  $("rangeChips").innerHTML=presets.map(p=>`<button data-m="${p[0]}" aria-pressed="${RANGE.mode===p[0]}">${p[1]}</button>`).join("")+
+    months.map(mb).map(m=>{const on=RANGE.mode==="custom"&&FROM===m.from&&TO===m.to;
+      const name=new Date(m.k+"-01T00:00:00").toLocaleDateString("en-IN",{month:"short",year:"numeric"});
+      return`<button data-from="${m.from}" data-to="${m.to}" aria-pressed="${on}">${name}${m.n<7?` (${m.n} day${m.n>1?"s":""})`:""}</button>`}).join("");
+  $("rangeChips").querySelectorAll("button").forEach(b=>b.onclick=()=>setRange(b.dataset.m?{mode:b.dataset.m}:{mode:"custom",from:b.dataset.from,to:b.dataset.to}));
+  $("dlLines").href=`/api/export?kind=lines&from=${FROM}&to=${TO}`;
+  $("dlXlsx").href=`/api/export?kind=xlsx&from=${FROM}&to=${TO}`;
+  $("rangeNote").textContent=`Showing ${fd(FROM)} to ${fd(TO)} · ${T} of ${a.length} days`;
+}
+// Value per SKU per day: Qty = units sold, LP value = units x LP, SP value = units x SP, GMV = as reported in the Zepto file.
+function applyBasis(){
+  dayV=Array(T).fill(0);dayQ=Array(T).fill(0);dayG=Array(T).fill(0);
+  DATA.skus.forEach(s=>{
+    const p=BASIS==="lp"?s.lp:BASIS==="sp"?s.sp:1;
+    s.v=BASIS==="gmv"?s.g:BASIS==="qty"?s.q:s.q.map(q=>p?q*p:0);
+    s.q.forEach((x,i)=>{dayQ[i]+=x;dayV[i]+=s.v[i];dayG[i]+=s.g[i]});
+  });
+}
+function weeks(){const w=[];for(let e=T-1;e-6>=0;e-=7)w.unshift({a:e-6,b:e});return w.map(x=>({...x,v:sum(dayV,x.a,x.b),q:sum(dayQ,x.a,x.b),label:lbl(x.a)+" – "+lbl(x.b)}))}
+function months(){
+  const m={};RAW.days.forEach((d,i)=>{(m[d.slice(0,7)]??={idx:[]}).idx.push(i)});
+  Object.keys(RAW.hist||{}).forEach(k=>{m[k]??={idx:[]}});
+  const all=Object.keys(m).sort().map(k=>{
+    const [y,mo]=k.split("-").map(Number),dim=new Date(y,mo,0).getDate(),h=RAW.hist[k],idx=m[k].idx;
+    let units,n,src;
+    if(h){units=Object.values(h).reduce((a,b)=>a+b,0);n=dim;src="workbook"}
+    else{units=0;RAW.skus.forEach(s=>{if(histIds.has(s.id))idx.forEach(i=>units+=s.q[i])});n=idx.length;src="uploads"}
+    return{k,name:new Date(y,mo-1,1).toLocaleDateString("en-IN",{month:"short",year:"numeric"}),units,n,upd:units/n,part:!h&&n<dim,src};
+  }).filter(x=>x.n>=3);
+  const first=all.findIndex(x=>x.k+"-31">=FROM&&x.k+"-01"<=TO);
+  return first<0?all:all.slice(Math.max(0,first-1)).filter(x=>x.k+"-01"<=TO);
+}
+function skuStats(){
+  const rng=K?Math.min(K,T):T;
+  return DATA.skus.map(s=>{
+    const rankV=sum(s.v,T-rng,T-1),rankQ=sum(s.q,T-rng,T-1);
+    const rec=sum(s.v,T-R,T-1),pri=sum(s.v,T-2*R,T-R-1),recQ=sum(s.q,T-R,T-1);
+    const earlier=s.v.slice(0,Math.max(0,T-R)),eMed=median(earlier),eSum=earlier.reduce((a,b)=>a+b,0);
+    const aug=(DATA.hist&&DATA.hist["2026-08"]&&DATA.hist["2026-08"][s.id])??null;
+    const augPD=aug==null?null:aug/31,recQPD=recQ/R;
+    const c=T>=2*R?chg(rec,pri):null;
+    const status=c==null?"flat":c>=20&&rec>=minV()?"rise":c<=-20&&pri>=minV()?"slip":"flat";
+    return{...s,rankV,rankQ,rec,pri,recQ,c,eMed,eSum,recPD:rec/R,augPD,recQPD,vsAug:augPD>0?chg(recQPD,augPD):null,status,
+      spark:s.v.slice(-30)};
+  });
+}
+function spark(a,color){
+  const mx=Math.max(...a,1),w=92,h=24,p=a.map((v,i)=>`${(i/(a.length-1||1)*w).toFixed(1)},${(h-2-v/mx*(h-4)).toFixed(1)}`).join(" ");
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${p}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+const chip=s=>s==="rise"?'<span class="chip rise">Rising</span>':s==="slip"?'<span class="chip slip">Slipping</span>':'<span class="chip flat">Steady</span>';
+
+/* ---------- charts ---------- */
+let charts={};
+function mk(id,cfg){
+  if(charts[id])charts[id].destroy();
+  Chart.defaults.font.family=css("--body");Chart.defaults.font.size=11;Chart.defaults.color=css("--muted");
+  cfg.options={maintainAspectRatio:false,...cfg.options};
+  charts[id]=new Chart($(id),cfg);
+}
+const killCharts=()=>{Object.values(charts).forEach(c=>c.destroy());charts={}};
+const gridC=()=>css("--line");
+const yMoney=(extra={})=>({grid:{color:gridC()},border:{display:false},ticks:{callback:v=>fv(v)},...extra});
+const xPlain=(extra={})=>({grid:{display:false},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:12},...extra});
+const tipMoney={callbacks:{label:c=>`${c.dataset.label||""} ${fv(c.raw)}`.trim()}};
+const legendOn=()=>({display:true,position:"bottom",labels:{boxWidth:10,usePointStyle:true}});
+const y2pct={position:"right",grid:{display:false},border:{display:false},ticks:{callback:v=>v+"%"}};
+
+/* ---------- tabs ---------- */
+function show(tab){
+  TAB=tab;
+  document.querySelectorAll(".tab").forEach(e=>e.hidden=e.id!=="t-"+tab);
+  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===tab));
+  try{localStorage.setItem("ztab",tab)}catch(e){}
+  draw();
+}
+function basisNote(){
+  const sg=s=>s.g.reduce((x,y)=>x+y,0),un=DATA.skus.filter(s=>!(s.lp&&s.sp)),ug=un.reduce((a,s)=>a+sg(s),0),tg=DATA.skus.reduce((a,s)=>a+sg(s),0);
+  const txt={lp:"LP value = units × landing price (what Zepto pays Ugaoo).",sp:"SP value = units × selling price from your Master sheet.",gmv:"GMV = customer value as reported in the Zepto file.",qty:"Qty sold = units sold, straight from the Zepto file."}[BASIS];
+  const warn=(BASIS==="lp"||BASIS==="sp")&&ug>0?` ${un.filter(s=>s.q.some(x=>x)).length} SKUs with sales have no LP/SP (${(ug/tg*100).toFixed(1)}% of GMV) and are left out. Add them in data/master_prices.csv.`:"";
+  return txt+warn;
+}
+function draw(){
+  if(!DATA)return;
+  killCharts();
+  renderFilter();
+  document.querySelectorAll(".basis button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.b===BASIS));
+  $("basisNote").textContent=basisNote();
+  const growthTab=GTABS.includes(TAB);
+  $("filter").hidden=growthTab;$("ctBar").hidden=!growthTab;document.querySelector(".basis").hidden=growthTab;$("basisNote").hidden=growthTab;
+  if(growthTab)syncBar();
+  $("dataStatus").innerHTML=statusLine();
+  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,cat:drawCat,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
+  $("foot").textContent=`Source: Zepto SALES_OVERVIEW uploads, ${lbl(0)} to ${lbl(T-1)} 2026 (${T} of ${RAW.days.length} uploaded days), ${DATA.skus.length} SKUs, ${DATA.cities.length} cities. July and August monthly units come from the Zepto Sales Tracker workbook (${histIds.size} SKUs). LP and SP from data/master_prices.csv.`;
+}
+function statusLine(){
+  const gaps=[];for(let i=1;i<T;i++){const a=new Date(days[i-1]),b=new Date(days[i]);for(let x=new Date(a.getTime()+864e5);x<b;x=new Date(x.getTime()+864e5))gaps.push(x.toLocaleDateString("en-IN",{day:"numeric",month:"short"}))}
+  return `${T} days of data, ${lbl(0)} to ${lbl(T-1)}`+(gaps.length?` · <span class="gap">missing: ${gaps.join(", ")}</span>`:"");
+}
+function kpi(l,v,s,color){return`<div class="kpi"><div class="l">${l}</div><div class="v"${color?` style="color:${color}"`:""}>${v}</div><div class="s">${s}</div></div>`}
+
+/* ---------- overview ---------- */
+function drawOverview(){
+  const last=T-1,dod=chg(dayV[last],dayV[last-1]);
+  const l7=sum(dayV,T-7,T-1),p7=sum(dayV,T-14,T-8),wow=T>=14?chg(l7,p7):null;
+  const ms=months(),cur=ms[ms.length-1],prev=ms[ms.length-2],mom=cur&&prev?chg(cur.upd,prev.upd):null;
+  const tot=sum(dayV,0,T-1),tq=sum(dayQ,0,T-1);
+  $("ovKpis").innerHTML=
+    kpi("Latest day, "+lbl(last),fv(dayV[last]),`${chgHtml(dod)} vs ${lbl(last-1)}`)+
+    kpi("Last 7 days",fv(l7),`${chgHtml(wow)} vs the 7 days before`)+
+    kpi("Units per day, "+(cur?cur.name:""),cur?num(cur.upd):"n/a",`${chgHtml(mom)} vs ${prev?prev.name:"n/a"}${cur&&cur.part?" (month to date)":""}`)+
+    kpi("All uploaded days",fv(tot),BASIS==="qty"?`${num(tq/T)} units per day`:`${num(tq)} units · ${inr(tot/tq)} per unit`);
+  const spD=Array(T).fill(0),lpD=Array(T).fill(0);let gT=0,pgT=0,pqT=0;
+  DATA.skus.forEach(s=>{const g=s.g.reduce((a,b)=>a+b,0);gT+=g;if(s.lp&&s.sp){pgT+=g;s.q.forEach((x,i)=>{spD[i]+=x*s.sp;lpD[i]+=x*s.lp;pqT+=x})}});
+  const spT=sum(spD,0,T-1),lpT=sum(lpD,0,T-1);
+  $("ovKpis2").innerHTML=kpi("Qty sold",num(tq),`${num(tq/T)} units per day`)+kpi("Sales at LP",inr(lpT),`units × landing price · ${inr(pqT?lpT/pqT:0)} per unit`)+
+    kpi("Sales at SP",inr(spT),`units × selling price · ${inr(pqT?spT/pqT:0)} per unit`)+
+    kpi("GMV as reported",inr(gT),`realized ${inr(pqT?pgT/pqT:0)} per unit vs ${inr(pqT?spT/pqT:0)} Master SP`);
+  const bi=dayV.indexOf(Math.max(...dayV)),wi=dayV.indexOf(Math.min(...dayV)),W=weeks(),bw=W.length?W.reduce((a,b)=>b.v>a.v?b:a):null;
+  const st=skuStats(),slip=st.filter(s=>s.status==="slip").length,rise=st.filter(s=>s.status==="rise").length;
+  const sorted=DATA.skus.map(s=>sum(s.v,0,T-1)).sort((a,b)=>b-a),top5=sorted.slice(0,5).reduce((a,b)=>a+b,0)/tot*100;
+  $("ovIns").innerHTML=[
+    `Best day was <b>${lbl(bi)}</b> at <b>${fv(dayV[bi])}</b>, weakest was <b>${lbl(wi)}</b> at <b>${fv(dayV[wi])}</b>.`,
+    bw?`Best 7-day block: <b>${bw.label}</b> with <b>${fv(bw.v)}</b>.`:"",
+    `<b>${rise}</b> SKUs are rising and <b>${slip}</b> are slipping against the previous ${R} days.`,
+    `The top 5 SKUs make <b>${top5.toFixed(0)}%</b> of all sales.`
+  ].filter(Boolean).map(x=>`<div class="ins">${x}</div>`).join("");
+  const labels=days.map((_,i)=>lbl(i)),ma=dayV.map((_,i)=>i<6?null:sum(dayV,i-6,i)/7),c=C();
+  mk("cDaily",{type:"bar",data:{labels,datasets:[
+    {label:"Daily sales",data:dayV,backgroundColor:css("--pre"),borderRadius:3,order:2},
+    {type:"line",label:"7-day average",data:ma,borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:0,tension:.3,order:1}]},
+    options:{plugins:{legend:legendOn(),tooltip:tipMoney},scales:{x:xPlain(),y:yMoney()}}});
+  // One bar per category that actually sold in these weeks, using the live Mapping tab categories.
+  // Colours follow the category's overall size, so they stay the same whatever date range you pick.
+  const cw=weeks();
+  const rank=[...new Set(RAW.skus.map(s=>s.cat))].map(cat=>({cat,t:RAW.skus.filter(s=>s.cat===cat).reduce((a,s)=>a+s.q.reduce((x,y)=>x+y,0),0)})).sort((a,b)=>b.t-a.t).map(x=>x.cat);
+  const inWeeks=cat=>DATA.skus.filter(s=>s.cat===cat).reduce((a,s)=>a+cw.reduce((x,w)=>x+sum(s.v,w.a,w.b),0),0);
+  const loose=cat=>cat==="Unmapped"||cat==="Other";
+  const shown=rank.filter(cat=>inWeeks(cat)>0).sort((a,b)=>(loose(a)-loose(b))||(inWeeks(b)-inWeeks(a)));
+  mk("cCat",{type:"bar",data:{labels:cw.map(w=>w.label),datasets:shown.map(cat=>({label:cat==="Unmapped"?"Uncategorised":cat,backgroundColor:cat==="Unmapped"?css("--muted"):c[rank.indexOf(cat)%12],borderRadius:3,data:cw.map(w=>DATA.skus.filter(s=>s.cat===cat).reduce((a,s)=>a+sum(s.v,w.a,w.b),0))}))},
+    options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:tipMoney},scales:{x:{grid:{display:false}},y:yMoney()}}});
+  const un=DATA.skus.filter(s=>s.cat==="Unmapped"&&sum(s.q,0,T-1)>0);
+  $("catMixNote").innerHTML=un.length?`${un.length} SKU${un.length>1?"s":""} with sales in this range ${un.length>1?"have":"has"} no category yet and show as Uncategorised. <a href="#" id="goMap" style="color:var(--accent)">Map ${un.length>1?"them":"it"} on the Mapping tab</a>.`:"Which product groups drive each 7-day period, using the categories from the Mapping tab. Each category has its own bar in every week. Weeks end on the latest uploaded day. Only categories that sold are shown.";
+  const gm=$("goMap");if(gm)gm.onclick=e=>{e.preventDefault();MAPVIEW="sales";show("map")};
+}
+
+/* ---------- growth ---------- */
+function drawGrowth(){
+  $("selR").value=R;
+  const c=C(),labels=days.map((_,i)=>lbl(i));
+  const dod=dayV.map((v,i)=>i?chg(v,dayV[i-1]):null);
+  const rec=sum(dayV,T-R,T-1),pri=sum(dayV,T-2*R,T-R-1),g=T>=2*R?chg(rec,pri):null;
+  const dods=dod.filter(x=>x!=null),up=dods.filter(x=>x>0).length;
+  const W=weeks(),wl=W[W.length-1],wp=W[W.length-2],wowL=wp?chg(wl.v,wp.v):null;
+  const ms=months(),cur=ms[ms.length-1],prev=ms[ms.length-2],mom=cur&&prev?chg(cur.upd,prev.upd):null;
+  $("grKpis").innerHTML=
+    kpi("Day on day, latest",pc(dod[T-1]),`${lbl(T-1)} vs ${lbl(T-2)}`,tone(dod[T-1]))+
+    kpi("Week on week, latest 7 days",pc(wowL),wl&&wp?`${fv(wl.v)} vs ${fv(wp.v)}`:"needs 14 days",tone(wowL))+
+    kpi(`Last ${R} vs previous ${R} days`,pc(g),T>=2*R?`${fv(rec)} vs ${fv(pri)}`:`needs ${2*R} days`,tone(g))+
+    kpi("Month on month, units per day",pc(mom),cur&&prev?`${cur.name} vs ${prev.name}`:"needs two months",tone(mom))+
+    kpi("Days that grew",`${up} of ${dods.length}`,"share of days up on the day before");
+  mk("cDod",{type:"bar",data:{labels,datasets:[{data:dod,backgroundColor:dod.map(x=>x==null?"transparent":x>=0?css("--good"):css("--bad")),borderRadius:3}]},
+    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>pc(x.raw)+" · "+fv(dayV[x.dataIndex])}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}}}}});
+  mk("cWow",{type:"bar",data:{labels:W.map(w=>w.label),datasets:[
+    {label:"Sales",data:W.map(w=>w.v),backgroundColor:css("--pre"),borderRadius:4,yAxisID:"y"},
+    {type:"line",label:"Change on previous week",data:W.map((w,i)=>i?chg(w.v,W[i-1].v):null),borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:5,tension:.2,yAxisID:"y2"}]},
+    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.datasetIndex?pc(x.raw):fv(x.raw))}}},scales:{x:xPlain({ticks:{maxRotation:0,font:{size:10}}}),y:yMoney(),y2:y2pct}}});
+  $("momNote").textContent=`Months in or just before your date range. Units sold per day on the ${histIds.size} SKUs that have July and August history, so every month is like for like. July and August come from your workbook, later months from uploads. Months still running are month to date.`;
+  mk("cMom",{type:"bar",data:{labels:ms.map(m=>m.name+(m.part?" (MTD)":"")),datasets:[
+    {label:"Units per day",data:ms.map(m=>m.upd),backgroundColor:ms.map(m=>m.src==="workbook"?css("--pre"):c[0]),borderRadius:5,yAxisID:"y"},
+    {type:"line",label:"Change on previous month",data:ms.map((m,i)=>i?chg(m.upd,ms[i-1].upd):null),borderColor:c[3],backgroundColor:c[3],borderWidth:3,pointRadius:6,yAxisID:"y2"}]},
+    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.datasetIndex?pc(x.raw):num(x.raw))}}},scales:{x:{grid:{display:false}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true,ticks:{callback:v=>num(v)}},y2:y2pct}}});
+  const cs=DATA.cities.map(ci=>({city:ci.city,rec:sum(ci.v,T-R,T-1),pri:sum(ci.v,T-2*R,T-R-1),tot:sum(ci.v,0,T-1)})).sort((a,b)=>b.tot-a.tot).slice(0,15).map(x=>({...x,c:T>=2*R?chg(x.rec,x.pri):null}));
+  $("cityNote").textContent=`Top 15 cities by sales. Bars show the change in sales for the last ${R} days against the ${R} before.`;
+  mk("cCity",{type:"bar",data:{labels:cs.map(x=>x.city),datasets:[{data:cs.map(x=>x.c),backgroundColor:cs.map(x=>x.c==null?"transparent":x.c>=0?css("--good"):css("--bad")),borderRadius:4}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>pc(x.raw)+" · "+fv(cs[x.dataIndex].rec)+" vs "+fv(cs[x.dataIndex].pri)}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:12}}}}}});
+}
+
+/* ---------- skus ---------- */
+function skuRow(i,s,val,sub,pct,color,sp){
+  return`<div class="sku"><div class="rank">${i}</div><div class="m"><div class="t"><span class="nm" title="${esc(s.name)}">${esc(s.name)}</span><span class="tag">${esc(s.cat)}</span></div><div class="track"><div class="fill" style="width:${pct}%;background:${color}"></div></div></div><div>${sp}</div><div class="r"><div class="g">${val}</div><div class="u">${sub}</div></div></div>`;
+}
+const priceTxt=s=>s.lp&&s.sp?`LP ${inr(s.lp)} · SP ${inr(s.sp)}`:s.lp?`LP ${inr(s.lp)}`:s.sp?`SP ${inr(s.sp)}`:"no LP/SP";
+function drawSkus(){
+  $("selK").value=K;$("selR2").value=R;
+  const c=C(),st=skuStats(),tot=sum(dayV,0,T-1),rng=K?Math.min(K,T):T;
+  const best=st.filter(s=>s.rankV>0).sort((a,b)=>b.rankV-a.rankV);
+  $("bestNote").textContent=`Top 10 by sales over ${K?"the last "+rng+" days":"all "+T+" days"}. The mini line is the last 30 days.`;
+  $("best").innerHTML=best.slice(0,10).map((s,i)=>skuRow(i+1,s,fv(s.rankV),(BASIS==="qty"?"":num(s.rankQ)+" units · ")+priceTxt(s),s.rankV/best[0].rankV*100,"var(--accent)",spark(s.spark,css("--accent")))).join("");
+  const ok=T>=2*R;
+  const rise=ok?st.filter(s=>s.pri>=minV()*.3||s.rec>=minV()*.3).map(s=>({...s,d:s.rec-s.pri})).filter(s=>s.d>0).sort((a,b)=>b.d-a.d).slice(0,10):[];
+  $("riseNote").textContent=ok?`Biggest gain, last ${R} days vs the ${R} before.`:`Needs ${2*R} days of data.`;
+  $("rise").innerHTML=rise.map((s,i)=>skuRow(i+1,s,"+"+fv(s.d),`${fv(s.pri)} → ${fv(s.rec)}`,Math.max(2,s.d/rise[0].d*100),"var(--good)",spark(s.spark,css("--good")))).join("");
+  const earlyN=Math.max(0,T-R);
+  const prior=st.filter(s=>s.eSum>0).sort((a,b)=>b.eSum-a.eSum).slice(0,25);
+  const slips=prior.map((s,i)=>({...s,rankThen:i+1,drop:s.eMed-s.recPD,ch:chg(s.recPD,s.eMed)})).filter(s=>s.drop>0&&s.ch<-10).sort((a,b)=>b.drop-a.drop).slice(0,12);
+  $("slipNote").textContent=`Among the 25 biggest SKUs before the last ${R} days, these are selling below their usual day. "Usual" is the middle daily sales (median) over ${earlyN} earlier days, so a one-off sale spike does not count. The August columns use units per day from your workbook.`;
+  $("slip").innerHTML=slips.length?`<table><thead><tr><th class="l">SKU</th><th>Was, sales/day</th><th>Now, sales/day</th><th>Change</th><th>Lost per day</th><th>Aug units/day</th><th>Now units/day</th><th>vs Aug</th><th>Rank then</th><th>Trend</th></tr></thead><tbody>${slips.map(s=>`<tr><td class="n">${esc(s.name)}</td><td>${fv(s.eMed)}</td><td>${fv(s.recPD)}</td><td>${chgHtml(s.ch)}</td><td class="neg">−${fv(s.drop)}</td><td>${s.augPD==null?"n/a":s.augPD.toFixed(1)}</td><td>${s.recQPD.toFixed(1)}</td><td>${s.vsAug==null?"n/a":chgHtml(s.vsAug)}</td><td>#${s.rankThen}</td><td>${spark(s.spark,css("--bad"))}</td></tr>`).join("")}</tbody></table>`:`<div class="note">No major SKU is selling below its usual day right now.</div>`;
+  const top5=[...st].sort((a,b)=>sum(b.v,0,T-1)-sum(a.v,0,T-1)).slice(0,5);
+  mk("cTop5",{type:"line",data:{labels:days.map((_,i)=>lbl(i)),datasets:top5.map((s,i)=>({label:s.name.slice(0,28),data:s.v.map((_,j)=>j<6?null:sum(s.v,j-6,j)/7),borderColor:c[i],backgroundColor:c[i],borderWidth:2.5,pointRadius:0,tension:.3}))},
+    options:{plugins:{legend:legendOn(),tooltip:tipMoney},scales:{x:xPlain(),y:yMoney()}}});
+  const all=DATA.skus.map(s=>sum(s.v,0,T-1)).sort((a,b)=>b-a).filter(x=>x>0);let run=0;const cum=all.map(v=>(run+=v)/tot*100);
+  const n80=cum.findIndex(x=>x>=80)+1,top=Math.min(30,all.length);
+  $("paretoNote").textContent=`${n80} of ${all.length} SKUs bring in 80% of sales. Bars are the ${top} biggest SKUs, the line is the running share.`;
+  mk("cPareto",{type:"bar",data:{labels:all.slice(0,top).map((_,i)=>"#"+(i+1)),datasets:[
+    {label:"Sales",data:all.slice(0,top),backgroundColor:c[1],borderRadius:3,yAxisID:"y"},
+    {type:"line",label:"Running share",data:cum.slice(0,top),borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:0,yAxisID:"y2"}]},
+    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.datasetIndex?x.raw.toFixed(1)+"%":fv(x.raw))}}},scales:{x:xPlain(),y:yMoney(),y2:{...y2pct,min:0,max:100}}}});
+  drawAllTable(st);
+}
+// All SKUs table: period A is compared with period B. Both are picked here and do not depend on the Dates filter.
+const isPlant=c=>/^plants?($|[\s\-–:])/i.test(c);
+const catMatch=(c,f)=>!f||(f==="@plant"?isPlant(c):f==="@nonplant"?!isPlant(c):f.startsWith("cat:")?c===f.slice(4):c===f);
+const drr=x=>x>=100?num(x):(Math.round(x*10)/10).toLocaleString("en-IN");
+const idxIn=(f,t2)=>{if(f>t2)[f,t2]=[t2,f];return RAW.days.map((d,i)=>d>=f&&d<=t2?i:-1).filter(i=>i>=0)};
+function presetPeriods(k){const n=RAW.days.length;k=Math.max(1,Math.min(k,Math.floor(n/2)||1));return{a:[RAW.days[n-k],RAW.days[n-1]],b:[RAW.days[Math.max(0,n-2*k)],RAW.days[Math.max(0,n-k-1)]]}}
+function loadPeriods(){
+  if(PA&&PB&&!PRESET)return;
+  if(!PA){try{const p=JSON.parse(localStorage.getItem("zcmp"));if(p){PRESET=p.preset||0;PA=p.a;PB=p.b}}catch(e){}}
+  if(PRESET||!PA||!PB){const p=presetPeriods(PRESET||7);PA=p.a;PB=p.b}
+}
+function setPeriods(a,z,preset){PA=a;PB=z;PRESET=preset||0;try{localStorage.setItem("zcmp",JSON.stringify({a,b:z,preset:PRESET}))}catch(e){}if(TAB==="cat")drawCat();else drawAllTable()}
+const TSORTS={growth_desc:{k:"gPct",d:-1},growth_asc:{k:"gPct",d:1},gain:{k:"gAbs",d:-1},drop:{k:"gAbs",d:1},qty_gain:{k:"qD",d:-1},qty_drop:{k:"qD",d:1},qty_now:{k:"qA",d:-1},drr_now:{k:"dA",d:-1},drr_before:{k:"dB",d:-1},qty_before:{k:"qB",d:-1},name:{k:"name",d:1}};
+function statusOf(sPD,cPD,units){
+  if(sPD<=0&&cPD<=0)return"none";
+  if(units<5)return"low";
+  if(cPD<=0)return"new";
+  if(sPD<=0)return"stopped";
+  const g=(sPD-cPD)/cPD*100;return g>=20?"rise":g<=-20?"slip":"flat";
+}
+const STATUS_CHIP={rise:'<span class="chip rise">Rising</span>',slip:'<span class="chip slip">Slipping</span>',flat:'<span class="chip flat">Steady</span>',new:'<span class="chip neww">New</span>',stopped:'<span class="chip slip">Stopped</span>',low:'<span class="chip flat">Low volume</span>'};
+function sparkP(vals,aR,bR,color){
+  const mx=Math.max(...vals,1),w=110,h=26,n=vals.length,x=i=>n>1?i/(n-1)*w:w/2,pts=vals.map((v,i)=>`${x(i).toFixed(1)},${(h-2-v/mx*(h-4)).toFixed(1)}`).join(" ");
+  const band=(r,c)=>r?`<rect x="${(x(r[0])-(n>1?w/(n-1)/2:0)).toFixed(1)}" y="0" width="${((r[1]-r[0]+1)*(n>1?w/(n-1):w)).toFixed(1)}" height="${h}" fill="${c}" opacity=".18"/>`:"";
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${band(bR,css("--muted"))}${band(aR,css("--accent"))}<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+function totalRow(rows,cols,qtyView,nA,nB,sg,sgn){
+  const S=k=>rows.reduce((a,r)=>a+r[k],0),qA=S("qA"),qB=S("qB"),sPD=S("sPD"),cPD=S("cPD"),g=cPD>0?(sPD-cPD)/cPD*100:null,qg=qB>0?((qA/nA)-(qB/nB))/(qB/nB)*100:null;
+  return`<tfoot><tr class="tot"><td class="n">Total, ${rows.length} SKU${rows.length>1?"s":""}</td><td class="l"></td><td>${drr(qB/nB)}</td><td>${drr(qA/nA)}</td><td>${num(qB)}</td><td>${num(qA)}</td><td>${sgn(qA-qB)}</td>${qtyView?"":`<td>${qg==null?"n/a":chgHtml(qg)}</td>`}<td>${g==null?"n/a":chgHtml(g)}</td><td>${sg(S("gAbs"))}</td><td></td><td></td></tr></tfoot>`;
+}
+function drawAllTable(){
+  loadPeriods();
+  const lim=[RAW.days[0],RAW.days[RAW.days.length-1]];
+  [["paFrom",PA[0]],["paTo",PA[1]],["pbFrom",PB[0]],["pbTo",PB[1]]].forEach(([id,v])=>{$(id).min=lim[0];$(id).max=lim[1];$(id).value=v});
+  document.querySelectorAll("#cmpPresets button").forEach(b=>b.setAttribute("aria-pressed",String(PRESET===+b.dataset.k)));
+  const cats=[...new Set(RAW.skus.map(s=>s.cat))].sort(),cs=$("tCat"),plantCats=cats.filter(isPlant),otherCats=cats.filter(c=>!isPlant(c)),sig=cats.join("|");
+  if(cs.dataset.sig!==sig){
+    cs.dataset.sig=sig;
+    const opt=(v,l)=>`<option value="${esc(v)}">${esc(l)}</option>`;
+    cs.innerHTML=opt("","All SKUs")+opt("@plant","Plant (all)")+(plantCats.length>1?`<optgroup label="Plant, by category">${plantCats.map(c=>opt("cat:"+c,c)).join("")}</optgroup>`:"")+
+      opt("@nonplant","Non-plant (everything except Plant)")+`<optgroup label="Non-plant, by category">${otherCats.map(c=>opt("cat:"+c,c==="Unmapped"?"Unmapped (no category yet)":c)).join("")}</optgroup>`;
+  }
+  cs.value=TCAT;$("tStat").value=TSTAT;$("tQ").value=TQ;
+  const key=Object.keys(TSORTS).find(k=>TSORTS[k].k===SORT.k&&TSORTS[k].d===SORT.d);$("tSort").value=key||"";
+  const ia=idxIn(PA[0],PA[1]),ib=idxIn(PB[0],PB[1]),nA=ia.length,nB=ib.length;
+  const rt=(r)=>nB?`${lblR(r[0])}${r.length>1?" to "+lblR(r[r.length-1]):""}`:"no days";
+  if(!nA||!nB){$("allNote").textContent="Pick dates that fall inside your uploaded days for both periods.";$("allSku").innerHTML="";return}
+  $("allNote").textContent=`Period A: ${rt(ia)} (${nA} day${nA>1?"s":""}) against period B: ${rt(ib)} (${nB} day${nB>1?"s":""}). Growth compares per day averages, so periods of different length are fair. Change is the per day change times ${nA}. DRR is units sold per day. Qty before and Qty now are the total units sold in period B and period A, and Qty delta is now minus before.${nA!==nB?" The two periods have different lengths, so compare Qty % or Growth rather than Qty delta.":""} Rising and slipping mean 20% or more. Fewer than 5 units across both periods counts as low volume. Trend shows up to 28 days ending with period A: the magenta band is A, the grey band is B.`;
+  const end=ia[nA-1],w0=Math.max(end-59,Math.min(end-27,ib[0]),0);
+  const rel=r=>{const lo=Math.max(r[0],w0)-w0,hi=Math.min(r[r.length-1],end)-w0;return hi>=lo?[lo,hi]:null};
+  const aR=rel(ia),bR=rel(ib);
+  let rows=RAW.skus.map(s=>{
+    const v=rawVal(s),sPD=ia.reduce((x,i)=>x+v[i],0)/nA,cPD=ib.reduce((x,i)=>x+v[i],0)/nB;
+    const qA=ia.reduce((x,i)=>x+s.q[i],0),qB=ib.reduce((x,i)=>x+s.q[i],0),units=qA+qB,st=statusOf(sPD,cPD,units);
+    const qG=st==="none"||st==="low"?null:qB<=0?(qA>0?1e6:null):((qA/nA)-(qB/nB))/(qB/nB)*100;
+    const g=st==="none"||st==="low"?null:cPD<=0?1e6:(sPD-cPD)/cPD*100; // low volume: too few units for a meaningful %
+    return{name:s.name,cat:s.cat,sPD,cPD,st,gPct:g,gAbs:(sPD-cPD)*nA,qA,qB,qD:qA-qB,qG,dA:qA/nA,dB:qB/nB,v:v.slice(w0,end+1)};
+  }).filter(r=>r.st!=="none");
+  const total=rows.length,q=TQ.trim().toLowerCase();
+  rows=rows.filter(r=>catMatch(r.cat,TCAT)&&(!TSTAT||r.st===TSTAT)&&(!q||r.name.toLowerCase().includes(q)));
+  rows.sort((a,b)=>{const x=a[SORT.k],y=b[SORT.k];if(x==null)return 1;if(y==null)return-1;return(typeof x==="string"?x.localeCompare(y):x-y)*SORT.d});
+  const up=rows.filter(r=>r.st==="rise"||r.st==="new").length,dn=rows.filter(r=>r.st==="slip"||r.st==="stopped").length;
+  $("allNote").textContent+=` Showing ${rows.length} of ${total} SKUs: ${up} rising or new, ${dn} slipping or stopped.`;
+  const sg=x=>`<span class="${cc(x)}">${x>=0?"+":"−"}${fv(Math.abs(x))}</span>`;
+  const qtyView=BASIS==="qty";
+  const cols=[["name","SKU",1],["cat","Category",1],["dB","DRR before"],["dA","DRR now"],["qB","Qty before"],["qA","Qty now"],["qD","Qty delta"],...(qtyView?[]:[["qG","Qty %"]]),["gPct","Growth"],["gAbs","Change"]];
+  const sgn=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${num(Math.abs(x))}</span>`;
+  const qcells=r=>`<td>${drr(r.dB)}</td><td>${drr(r.dA)}</td><td>${num(r.qB)}</td><td>${num(r.qA)}</td><td>${sgn(r.qD)}</td>${qtyView?"":`<td>${r.qG==null?"n/a":r.qG>=1e6?'<span class="chg pos">new</span>':chgHtml(r.qG)}</td>`}`;
+  $("allSku").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" aria-sort="${SORT.k===k[0]?(SORT.d>0?"ascending":"descending"):"none"}">${k[1]}${SORT.k===k[0]?(SORT.d>0?" ▲":" ▼"):""}</th>`).join("")}<th>Trend</th><th>Status</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat)}</span></td>${qcells(r)}<td title="A: ${fvd(r.sPD)} per day, B: ${fvd(r.cPD)} per day">${r.gPct==null?"n/a":r.gPct>=1e6?'<span class="chg pos">new</span>':chgHtml(r.gPct)}</td><td>${sg(r.gAbs)}</td><td>${sparkP(r.v,aR,bR,r.st==="slip"||r.st==="stopped"?css("--bad"):r.st==="rise"||r.st==="new"?css("--good"):css("--muted"))}</td><td>${STATUS_CHIP[r.st]}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+2}">No SKUs match these filters.</td></tr>`}</tbody>${rows.length?totalRow(rows,cols,qtyView,nA,nB,sg,sgn):""}</table>`;
+  window.__skuCsv=()=>{const qq=v=>`"${String(v).replace(/"/g,'""')}"`;
+    return"\ufeff"+["SKU,Category,DRR before,DRR now,Qty before,Qty now,Qty delta,Qty %,Period A per day,Period B per day,Growth %,Change over period A,Status",...rows.map(r=>[qq(r.name),qq(r.cat),r.dB.toFixed(2),r.dA.toFixed(2),r.qB,r.qA,r.qD,r.qG==null?"":r.qG>=1e6?"new":r.qG.toFixed(1),r.sPD.toFixed(2),r.cPD.toFixed(2),r.gPct==null?"":r.gPct>=1e6?"new":r.gPct.toFixed(1),r.gAbs.toFixed(2),r.st].join(","))].join("\n")};
+  document.querySelectorAll("#allSku th[data-k]").forEach(th=>{
+    const go=()=>{const k=th.dataset.k;SORT=SORT.k===k?{k,d:-SORT.d}:{k,d:k==="name"||k==="cat"?1:-1};drawAllTable()};
+    th.onclick=go;th.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}};
+  });
+}
+
+/* ---------- BAU vs selected dates ---------- */
+// BAU (business as usual) = the days you choose to treat as normal. Selected = the dates in the filter at the top.
+const lblR=i=>new Date(RAW.days[i]+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"});
+function rawVal(s){return BASIS==="gmv"?s.v:BASIS==="qty"?s.q:s.q.map(q=>q*((BASIS==="lp"?s.lp:s.sp)||0))}
+function bauIdx(){
+  const all=[...Array(RAW.days.length).keys()];
+  if(BAUOPT==="other")return all.filter(i=>i<LO||i>HI);
+  if(BAUOPT==="before")return all.filter(i=>i<LO);
+  const k=BAUOPT==="b7"?7:14;return all.filter(i=>i<LO&&i>=LO-k);
+}
+const bauStat=(arr,idx)=>{if(!idx.length)return null;const v=idx.map(i=>arr[i]);return BAUMEAS==="med"?median(v):v.reduce((a,b)=>a+b,0)/v.length};
+function bauRows(idxB){
+  const nS=HI-LO+1;
+  return RAW.skus.map(s=>{
+    const a=rawVal(s),sel=sum(a,LO,HI)/nS,bau=bauStat(a,idxB);
+    return{name:s.name,cat:s.cat,sel,bau,ch:bau==null?null:sel-bau,pct:bau>0?(sel-bau)/bau*100:null,extra:bau==null?null:(sel-bau)*nS};
+  }).filter(r=>r.sel>0||r.bau>0);
+}
+function drawBau(){
+  $("selBau").value=BAUOPT;$("selMeas").value=BAUMEAS;$("selBauSort").value=BAUSORT;
+  const c=C(),nS=HI-LO+1,idxB=bauIdx(),rows=bauRows(idxB);
+  const tot=RAW.days.map((_,i)=>RAW.skus.reduce((a,s)=>a+rawVal(s)[i],0));
+  const rangeTxt=`${lblR(LO)}${LO!==HI?" to "+lblR(HI):""}`;
+  const measTxt=BAUMEAS==="med"?"typical (median) day":"average day";
+  if(!idxB.length){
+    $("bauNote").textContent=`No BAU days to compare with. Your selected dates (${rangeTxt}) cover every uploaded day, or nothing comes before them. Narrow the Dates filter at the top, or choose "all other days".`;
+    $("bauKpis").innerHTML="";["bauDayNote","bauSkuNote","bauDiffNote"].forEach(i=>$(i).textContent="");$("bauTable").innerHTML="";return;
+  }
+  const bauT=bauStat(tot,idxB),selT=sum(tot,LO,HI)/nS,lift=chg(selT,bauT);
+  $("bauNote").textContent=`Selected dates: ${rangeTxt} (${nS} day${nS>1?"s":""}). BAU: ${idxB.length} days, using the ${measTxt}. The selected dates always use their plain average. If a BAU period contains another sale, switch to the typical (median) day.`;
+  $("bauKpis").innerHTML=
+    kpi("Selected dates, per day",fvd(selT),`${fv(selT*nS)} over ${nS} day${nS>1?"s":""}`)+
+    kpi("BAU, per day",fvd(bauT),`${idxB.length} days · ${measTxt}`)+
+    kpi("Lift against BAU",pc(lift),`${fvd(selT-bauT)} per day`,tone(lift))+
+    kpi("Extra over BAU",(selT>=bauT?"+":"−")+fv(Math.abs(selT-bauT)*nS),`across the selected ${nS} day${nS>1?"s":""}`,tone(selT-bauT));
+  // day by day
+  const inB=new Set(idxB),faint=css("--pre")+"55";
+  $("bauDayNote").textContent=`Magenta bars are your selected dates, solid grey bars are the BAU days, faint bars are days left out. The dashed line is BAU per day, ${fvd(bauT)}.`;
+  mk("cBauDay",{type:"bar",data:{labels:RAW.days.map((_,i)=>lblR(i)),datasets:[
+    {data:tot,backgroundColor:tot.map((_,i)=>i>=LO&&i<=HI?c[0]:inB.has(i)?css("--pre"):faint),borderRadius:3,order:2},
+    {type:"line",data:tot.map(()=>bauT),borderColor:css("--fg"),borderDash:[5,4],borderWidth:1.5,pointRadius:0,order:1}]},
+    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>x.datasetIndex?"BAU "+fvd(x.raw):fv(x.raw)}}},scales:{x:xPlain(),y:yMoney()}}});
+  // SKU wise grouped bars
+  const key={size:r=>r.sel,gain:r=>r.extra??-1e12,drop:r=>-(r.extra??1e12)}[BAUSORT];
+  const sorted=[...rows].sort((a,b)=>key(b)-key(a));
+  const top=sorted.slice(0,15),nm=r=>r.name.length>34?r.name.slice(0,33)+"…":r.name;
+  $("bauSkuNote").textContent=`Top 15 SKUs by ${{size:"selling the most in the selected dates",gain:"biggest gain over BAU",drop:"biggest drop under BAU"}[BAUSORT]}. Each pair is one SKU: BAU per day and selected dates per day.`;
+  mk("cBauSku",{type:"bar",data:{labels:top.map(nm),datasets:[
+    {label:"BAU per day",data:top.map(r=>r.bau),backgroundColor:css("--pre"),borderRadius:3},
+    {label:"Selected dates per day",data:top.map(r=>r.sel),backgroundColor:c[0],borderRadius:3}]},
+    options:{indexAxis:"y",plugins:{legend:{display:true,position:"bottom",labels:{boxWidth:10,usePointStyle:true}},tooltip:{callbacks:{label:x=>x.dataset.label+": "+fvd(x.raw),afterBody:i=>{const r=top[i[0].dataIndex];return r.pct==null?"":"Change "+pc(r.pct)}}}},
+      scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>fvd(v)}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:11}}}}}});
+  // contribution
+  const withEx=rows.filter(r=>r.extra!=null),gain=[...withEx].sort((a,b)=>b.extra-a.extra).slice(0,8).filter(r=>r.extra>0),drop=[...withEx].sort((a,b)=>a.extra-b.extra).slice(0,8).filter(r=>r.extra<0);
+  const contrib=[...gain,...drop.reverse()];
+  $("bauDiffNote").textContent=`Total extra over BAU for each SKU across the selected days: the 8 biggest gainers and the 8 biggest decliners. Green added to the total, red took away.`;
+  mk("cBauDiff",{type:"bar",data:{labels:contrib.map(nm),datasets:[{data:contrib.map(r=>r.extra),backgroundColor:contrib.map(r=>r.extra>=0?css("--good"):css("--bad")),borderRadius:3}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>(x.raw>=0?"+":"−")+fv(Math.abs(x.raw))}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>fv(v)}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:11}}}}}});
+  // table
+  $("bauTable").innerHTML=`<table><thead><tr><th class="l">SKU</th><th class="l">Category</th><th>BAU/day</th><th>Selected/day</th><th>Change/day</th><th>Change %</th><th>Extra over BAU</th></tr></thead><tbody>${sorted.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat)}</span></td><td>${fvd(r.bau)}</td><td>${fvd(r.sel)}</td><td>${r.ch==null?"n/a":(r.ch>=0?"+":"−")+fvd(Math.abs(r.ch))}</td><td>${r.pct==null?"n/a":chgHtml(r.pct)}</td><td class="${cc(r.extra)}">${r.extra==null?"n/a":(r.extra>=0?"+":"−")+fv(Math.abs(r.extra))}</td></tr>`).join("")}</tbody></table>`;
+  window.__bauCsv=()=>{
+    const q=v=>`"${String(v).replace(/"/g,'""')}"`;
+    const head=["SKU","Category","BAU per day","Selected per day","Change per day","Change %","Extra over BAU"];
+    const body=sorted.map(r=>[q(r.name),q(r.cat),r.bau==null?"":r.bau.toFixed(2),r.sel.toFixed(2),r.ch==null?"":r.ch.toFixed(2),r.pct==null?"":r.pct.toFixed(1),r.extra==null?"":r.extra.toFixed(0)].join(","));
+    return"\ufeff"+[head.join(","),...body].join("\n");
+  };
+}
+
+/* ---------- mapping: edit category / LP / SP by hand ---------- */
+const mapStatus=s=>s.cat==="Unmapped"?"Not in master":!s.lp&&!s.sp?"Missing LP and SP":!s.lp?"Missing LP":!s.sp?"Missing SP":"OK";
+function mapRows(){
+  return RAW.skus.map(s=>({s,id:s.id,name:s.name,status:mapStatus(s),units:s.q.reduce((a,b)=>a+b,0),gmv:s.v.reduce((a,b)=>a+b,0)}));
+}
+let DELCONF=null; // id of the SKU whose delete is waiting for confirmation
+function drawMap(){
+  $("selMap").value=MAPVIEW;
+  const gone=RAW.deleted||[];
+  if(MAPVIEW==="deleted"){
+    $("mapNote").textContent=gone.length?`${gone.length} deleted SKU${gone.length>1?"s":""}. They, and their sales, are hidden from every view and download. Nothing is erased: restore one to bring it back.`:"No deleted SKUs.";
+    $("mapTable").oninput=null;
+    $("mapTable").innerHTML=gone.length?`<table><thead><tr><th class="l">SKU</th><th class="l">Category</th><th>Units</th><th>GMV</th><th></th></tr></thead><tbody>${gone.map(g=>`<tr><td class="n">${esc(g.name)}<div class="note" style="margin:2px 0 0">${esc(g.id.slice(0,8))}</div></td><td class="l"><span class="tag">${esc(g.cat)}</span></td><td>${num(g.units)}</td><td>${inr(g.gmv)}</td><td><button class="btn" data-act="restore" data-id="${esc(g.id)}" type="button">Restore</button></td></tr>`).join("")}</tbody></table>`:"";
+    return;
+  }
+  const all=mapRows(),need=all.filter(r=>r.status!=="OK"),withSales=need.filter(r=>r.units>0);
+  const rows=(MAPVIEW==="all"?all:MAPVIEW==="need"?need:withSales).sort((a,b)=>b.gmv-a.gmv);
+  $("mapNote").textContent=`${need.length} of ${all.length} SKUs need attention, ${withSales.length} of them have sales (${fv0(withSales.reduce((a,r)=>a+r.gmv,0))} GMV).${gone.length?` ${gone.length} deleted.`:""} Type a category, or pick one from the list. Typing a new name creates a new category. Changed rows are shaded until you press Save.`;
+  const cats=[...new Set(RAW.skus.map(s=>s.cat).filter(c=>c!=="Unmapped"))].sort();
+  $("catList").innerHTML=cats.map(c=>`<option value="${esc(c)}">`).join("");
+  const val=(r,f)=>EDITS[r.id]&&EDITS[r.id][f]!==undefined?EDITS[r.id][f]:f==="category"?(r.s.cat==="Unmapped"?"":r.s.cat):(r.s[f]||"");
+  const act=r=>DELCONF===r.id
+    ?`<div class="note" style="color:var(--bad);margin:0 0 6px;max-width:230px;white-space:normal">${r.units>0?`This hides ${num(r.units)} units (${inr(r.gmv)}) of sales from every view and download.`:"This SKU has no sales."} You can restore it later.</div><button class="btn danger" data-act="delyes" data-id="${esc(r.id)}" type="button">Yes, delete</button> <button class="btn" data-act="delno" type="button">Cancel</button>`
+    :`<button class="btn danger" data-act="delete" data-id="${esc(r.id)}" type="button" aria-label="Delete ${esc(r.name)}">Delete</button>`;
+  $("mapTable").innerHTML=`<table><thead><tr><th class="l">SKU</th><th class="l">Status</th><th>Units</th><th>GMV</th><th class="l">Category</th><th>LP</th><th>SP</th><th>Target ROAS</th><th>Unit target / day</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr data-id="${esc(r.id)}"${EDITS[r.id]?' class="chgd"':""}><td class="n">${esc(r.name)}<div class="note" style="margin:2px 0 0">${esc(r.id.slice(0,8))}</div></td><td class="l"><span class="st${r.status==="OK"?" ok":""}">${r.status}</span></td><td>${num(r.units)}</td><td>${inr(r.gmv)}</td><td class="l"><input class="mapin" list="catList" data-f="category" aria-label="Category for ${esc(r.name)}" value="${esc(val(r,"category"))}" placeholder="Category"></td><td><input class="mapin num" type="number" min="0" step="0.01" data-f="lp" aria-label="LP for ${esc(r.name)}" value="${val(r,"lp")}"></td><td><input class="mapin num" type="number" min="0" step="0.01" data-f="sp" aria-label="SP for ${esc(r.name)}" value="${val(r,"sp")}"></td><td><input class="mapin num" type="number" min="0" step="0.1" data-f="troas" aria-label="Target ROAS for ${esc(r.name)}" value="${val(r,"troas")}"></td><td><input class="mapin num" type="number" min="0" step="1" data-f="utgt" aria-label="Daily unit target for ${esc(r.name)}" value="${val(r,"utgt")}"></td><td class="l">${act(r)}</td></tr>`).join("")}</tbody></table>`;
+  $("mapTable").oninput=e=>{
+    const inp=e.target.closest("input"),tr=e.target.closest("tr");if(!inp||!tr)return;
+    const id=tr.dataset.id,f=inp.dataset.f,sku=RAW.skus.find(x=>x.id===id),orig=f==="category"?(sku.cat==="Unmapped"?"":sku.cat):(sku[f]||"");
+    const ed=EDITS[id]||(EDITS[id]={});
+    if(String(inp.value)===String(orig))delete ed[f];else ed[f]=inp.value;
+    if(!Object.keys(ed).length)delete EDITS[id];
+    tr.classList.toggle("chgd",!!EDITS[id]);
+    $("mapMsg").textContent=Object.keys(EDITS).length?`${Object.keys(EDITS).length} unsaved`:"";
+  };
+}
+async function skuAction(action,id){
+  try{
+    const r=await fetch("/api/sku",{method:"POST",body:JSON.stringify({action,sku_id:id})}),j=await r.json();
+    if(!j.ok)throw new Error(j.error);
+    DELCONF=null;delete EDITS[id];await load();
+    $("mapMsg").textContent=action==="delete"?"Deleted. It is hidden everywhere. Choose Deleted SKUs in the list above to restore it.":"Restored. It is back in every view.";
+  }catch(e){$("mapMsg").textContent="Could not "+action+": "+e.message}
+}
+async function addSku(){
+  const v=id=>$(id).value.trim(),msg=$("addMsg");msg.textContent="";
+  if(!v("addId")||!v("addName")){msg.textContent="SKU ID and SKU name are both required.";return}
+  try{
+    const r=await fetch("/api/sku",{method:"POST",body:JSON.stringify({action:"add",sku_id:v("addId"),name:v("addName"),category:v("addCat"),lp:v("addLp"),sp:v("addSp")})}),j=await r.json();
+    if(!j.ok)throw new Error(j.error);
+    const nm=v("addName");["addId","addName","addCat","addLp","addSp"].forEach(i=>$(i).value="");
+    $("mapAdd").hidden=true;MAPVIEW="all";await load();$("mapMsg").textContent=`Added ${nm}. It is in every view now; its sales appear as soon as a sales file contains its SKU ID.`;
+  }catch(e){msg.textContent=e.message}
+}
+const fv0=n=>inr(n);
+async function saveMap(){
+  const msg=$("mapMsg"),updates=Object.entries(EDITS).map(([sku_id,e])=>({sku_id,...e}));
+  if(!updates.length){msg.textContent="Nothing to save";return}
+  try{
+    const r=await fetch("/api/master",{method:"POST",body:JSON.stringify({updates})}),j=await r.json();
+    if(!j.ok)throw new Error(j.error);
+    EDITS={};await load();$("mapMsg").textContent=`Saved ${j.saved} SKU${j.saved>1?"s":""}. Every tab now uses the new values.`;
+  }catch(e){msg.textContent="Could not save: "+e.message}
+}
+
+/* ---------- mapping sheet: bulk upload with a preview before anything changes ---------- */
+let PENDING=null;
+async function mapUpload(file){
+  PENDING=await file.arrayBuffer();
+  const box=$("mapPreview");box.hidden=false;box.innerHTML=`<div class="note">Reading ${esc(file.name)}...</div>`;
+  try{
+    const r=await fetch("/api/master/upload?mode=preview",{method:"POST",body:PENDING}),j=await r.json();
+    if(!j.ok)throw new Error(j.error);
+    if(!j.changes.length){box.innerHTML=`<h2>No changes</h2><div class="note">${esc(file.name)} matches the current master sheet. Nothing to update.</div><button class="btn" id="mapCancel" type="button">Close</button>`;$("mapCancel").onclick=()=>{box.hidden=true;PENDING=null};return}
+    const c=j.counts,shown=j.changes.slice(0,60);
+    box.innerHTML=`<h2>Review before applying</h2><div class="note">${esc(file.name)} will change <b>${j.saved}</b> SKU${j.saved>1?"s":""}: ${c.added?c.added+" new SKU"+(c.added>1?"s":"")+", ":""}${c.category} categor${c.category===1?"y":"ies"}, ${c.lp} LP, ${c.sp} SP${(c.troas||0)+(c.utgt||0)?`, ${(c.troas||0)+(c.utgt||0)} target${(c.troas||0)+(c.utgt||0)>1?"s":""}`:""}.${j.skipped.length?` ${j.skipped.length} row${j.skipped.length>1?"s":""} skipped: an unknown SKU ID with no SKU Name (add a name to create it), or a deleted SKU.`:""} Nothing is saved until you press Apply. The current sheet is backed up first.</div>
+      <div class="tscroll" style="max-height:340px;overflow-y:auto"><table><thead><tr><th class="l">SKU</th><th class="l">Field</th><th>Now</th><th>New</th></tr></thead><tbody>${shown.map(x=>`<tr><td class="n">${esc(x.name)}</td><td class="l">${({category:"Category",added:"New SKU",troas:"Target ROAS",utgt:"Unit target"})[x.field]||x.field.toUpperCase()}</td><td>${esc(x.old)}</td><td><b>${esc(x.new)}</b></td></tr>`).join("")}</tbody></table></div>
+      ${j.changes.length>shown.length?`<div class="note">Showing the first ${shown.length} of ${j.changes.length} changes.</div>`:""}
+      <div class="tool"><button class="btn" id="mapApply" type="button" style="background:var(--accent);color:#fff;border-color:var(--accent)">Apply ${j.saved} change${j.saved>1?"s":""}</button><button class="btn" id="mapCancel" type="button">Cancel</button></div>`;
+    $("mapCancel").onclick=()=>{box.hidden=true;PENDING=null};
+    $("mapApply").onclick=async()=>{
+      $("mapApply").disabled=true;
+      try{
+        const r2=await fetch("/api/master/upload?mode=apply",{method:"POST",body:PENDING}),j2=await r2.json();
+        if(!j2.ok)throw new Error(j2.error);
+        box.hidden=true;PENDING=null;EDITS={};await load();
+        $("mapMsg").textContent=`Applied ${j2.saved} SKU${j2.saved>1?"s":""} from the uploaded sheet. Every tab now uses the new values.`;
+      }catch(e){box.innerHTML=`<div class="note" style="color:var(--bad)">Could not apply: ${esc(e.message)}</div>`}
+    };
+  }catch(e){box.innerHTML=`<h2>Could not read the sheet</h2><div class="note" style="color:var(--bad)">${esc(e.message)}</div><button class="btn" id="mapCancel" type="button">Close</button>`;$("mapCancel").onclick=()=>{box.hidden=true;PENDING=null}}
+}
+
+/* ---------- categories: two date ranges compared, category by category ---------- */
+let CATSORT="change",CATDRILL="";
+function drawCat(){
+  loadPeriods();
+  const lim=[RAW.days[0],RAW.days[RAW.days.length-1]];
+  [["caFrom",PA[0]],["caTo",PA[1]],["cbFrom",PB[0]],["cbTo",PB[1]]].forEach(([id,v])=>{$(id).min=lim[0];$(id).max=lim[1];$(id).value=v});
+  document.querySelectorAll("#catPresets button").forEach(b=>b.setAttribute("aria-pressed",String(PRESET===+b.dataset.k)));
+  $("selCatSort").value=CATSORT;
+  const c=C(),n=RAW.days.length,ia=idxIn(PA[0],PA[1]),ib=idxIn(PB[0],PB[1]),nA=ia.length,nB=ib.length;
+  const empty=()=>{["catKpis","catTable"].forEach(i=>$(i).innerHTML="");["catGrowthNote","catCmpNote","catSkuNote"].forEach(i=>$(i).textContent="")};
+  if(!nA||!nB){$("catNote").textContent="Pick dates inside your uploaded days for both periods.";empty();return}
+  const rt=r=>`${lblR(r[0])}${r.length>1?" to "+lblR(r[r.length-1]):""}`;
+  $("catNote").textContent=`Period A: ${rt(ia)} (${nA} day${nA>1?"s":""}) against period B: ${rt(ib)} (${nB} day${nB>1?"s":""}). Sales follow the Qty, LP, SP and GMV buttons at the top. Quantities and DRR (units per day) are always units. Growth compares per day averages, so periods of different length are fair.`;
+  const by={};
+  RAW.skus.forEach(s=>{
+    const v=rawVal(s),sA=ia.reduce((x,i)=>x+v[i],0),sB=ib.reduce((x,i)=>x+v[i],0),qA=ia.reduce((x,i)=>x+s.q[i],0),qB=ib.reduce((x,i)=>x+s.q[i],0);
+    const o=by[s.cat]??={cat:s.cat,sA:0,sB:0,qA:0,qB:0,sold:0,daily:Array(n).fill(0),skus:[]};
+    o.sA+=sA;o.sB+=sB;o.qA+=qA;o.qB+=qB;if(qA>0||sA>0)o.sold++;v.forEach((x,i)=>o.daily[i]+=x);
+    if(sA>0||sB>0)o.skus.push({name:s.name,sPD:sA/nA,cPD:sB/nB,extra:(sA/nA-sB/nB)*nA});
+  });
+  const fin=o=>{const sPD=o.sA/nA,cPD=o.sB/nB;return{...o,sPD,cPD,pct:cPD>0?(sPD-cPD)/cPD*100:null,isNew:cPD<=0&&sPD>0,extra:(sPD-cPD)*nA,dA:o.qA/nA,dB:o.qB/nB,qD:o.qA-o.qB}};
+  let rows=Object.values(by).filter(o=>o.sA>0||o.sB>0||o.qA>0||o.qB>0).map(fin);
+  const totSel=rows.reduce((a,r)=>a+r.sPD,0),totCmp=rows.reduce((a,r)=>a+r.cPD,0);
+  rows.forEach(r=>{r.share=totSel?r.sPD/totSel*100:0;r.shareB=totCmp?r.cPD/totCmp*100:0;r.up=[...r.skus].sort((a,b)=>b.extra-a.extra)[0];r.down=[...r.skus].sort((a,b)=>a.extra-b.extra)[0]});
+  rows.sort({change:(a,b)=>b.extra-a.extra,growth:(a,b)=>(b.isNew?1e9:b.pct??-1e9)-(a.isNew?1e9:a.pct??-1e9),size:(a,b)=>b.sPD-a.sPD}[CATSORT]);
+  const grp=(label,pred)=>{const g=rows.filter(r=>pred(r.cat));if(!g.length)return null;const o={cat:label,sA:0,sB:0,qA:0,qB:0,sold:0,skus:[]};g.forEach(r=>{o.sA+=r.sA;o.sB+=r.sB;o.qA+=r.qA;o.qB+=r.qB;o.sold+=r.sold});const f=fin(o);f.share=totSel?f.sPD/totSel*100:0;f.shareB=totCmp?f.cPD/totCmp*100:0;return f};
+  const groups=[grp("Plant (all)",isPlant),grp("Non-plant (all)",x=>!isPlant(x))].filter(Boolean);
+  const growing=rows.filter(r=>r.extra>0).length,best=[...rows].sort((a,b)=>b.extra-a.extra)[0],worst=[...rows].sort((a,b)=>a.extra-b.extra)[0],big=[...rows].sort((a,b)=>b.sPD-a.sPD)[0];
+  const sg=x=>(x>=0?"+":"−")+fv(Math.abs(x)),sgn=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${num(Math.abs(x))}</span>`;
+  $("catKpis").innerHTML=
+    kpi("Categories growing",`${growing} of ${rows.length}`,`${rows.length-growing} flat or declining`)+
+    kpi("Biggest gain",best?esc(best.cat):"n/a",best?`${sg(best.extra)} · ${best.isNew?"new":pc(best.pct)}`:"",tone(best&&best.extra))+
+    kpi("Biggest decline",worst&&worst.extra<0?esc(worst.cat):"none",worst&&worst.extra<0?`${sg(worst.extra)} · ${pc(worst.pct)}`:"no category fell",worst&&worst.extra<0?"var(--bad)":"")+
+    kpi("Largest category",big?esc(big.cat):"n/a",big?`${big.share.toFixed(0)}% of period A`:"");
+  $("catGrowthNote").textContent=`Green categories sold more per day in period A than in period B, red sold less. Categories with no sales in period B show in the table as new.`;
+  const gr=rows.filter(r=>r.pct!=null);
+  mk("cCatGrowth",{type:"bar",data:{labels:gr.map(r=>r.cat),datasets:[{data:gr.map(r=>r.pct),backgroundColor:gr.map(r=>r.pct>=0?css("--good"):css("--bad")),borderRadius:4}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>pc(x.raw),afterLabel:x=>{const r=gr[x.dataIndex];return `Period B ${fvd(r.cPD)} → period A ${fvd(r.sPD)} per day`}}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:12}}}}}});
+  $("catCmpNote").textContent=`Per day value for each category in period B against period A.`;
+  mk("cCatCmp",{type:"bar",data:{labels:rows.map(r=>r.cat),datasets:[
+    {label:"Period B, per day",data:rows.map(r=>r.cPD),backgroundColor:css("--pre"),borderRadius:3},
+    {label:"Period A, per day",data:rows.map(r=>r.sPD),backgroundColor:c[0],borderRadius:3}]},
+    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+fvd(x.raw)}}},scales:{x:{grid:{display:false},ticks:{maxRotation:40,autoSkip:false}},y:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>fvd(v)}}}}});
+  const topC=[...rows].sort((a,b)=>b.sPD+b.cPD-(a.sPD+a.cPD)).slice(0,6);
+  mk("cCatTrend",{type:"line",data:{labels:RAW.days.map((_,i)=>lblR(i)),datasets:topC.map((o,i)=>({label:o.cat,data:o.daily.map((_,j)=>j<6?null:sum(o.daily,j-6,j)/7),borderColor:c[i],backgroundColor:c[i],borderWidth:2.5,pointRadius:0,tension:.3}))},
+    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+fvd(x.raw)}}},scales:{x:xPlain(),y:yMoney()}}});
+  const sel=$("selCatDrill");sel.innerHTML=rows.map(r=>`<option value="${esc(r.cat)}">${esc(r.cat)}</option>`).join("");
+  if(!rows.some(r=>r.cat===CATDRILL))CATDRILL=[...rows].sort((a,b)=>b.sPD-a.sPD)[0].cat;
+  sel.value=CATDRILL;
+  const dr=rows.find(r=>r.cat===CATDRILL),sk=[...dr.skus].sort((a,b)=>b.extra-a.extra),pick=[...sk.filter(x=>x.extra>0).slice(0,10),...sk.filter(x=>x.extra<0).slice(-10)];
+  $("catSkuNote").textContent=`${dr.cat}: change in total value over period A for each SKU, against period B. ${dr.skus.length} SKUs sold in this category.`;
+  mk("cCatSku",{type:"bar",data:{labels:pick.map(x=>x.name.length>38?x.name.slice(0,37)+"…":x.name),datasets:[{data:pick.map(x=>x.extra),backgroundColor:pick.map(x=>x.extra>=0?css("--good"):css("--bad")),borderRadius:3}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>sg(x.raw),afterLabel:x=>`Period B ${fvd(pick[x.dataIndex].cPD)} → period A ${fvd(pick[x.dataIndex].sPD)} per day`}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>fv(v)}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:11}}}}}});
+  const nm=x=>x?`${esc(x.name.length>30?x.name.slice(0,29)+"…":x.name)} <span class="${cc(x.extra)}">${sg(x.extra)}</span>`:"n/a";
+  const tr=(r,isGrp)=>`<tr${isGrp?' class="tot"':""}><td class="l"><b>${esc(r.cat)}</b></td><td>${r.sold}</td><td>${drr(r.dB)}</td><td>${drr(r.dA)}</td><td>${num(r.qB)}</td><td>${num(r.qA)}</td><td>${sgn(r.qD)}</td><td>${fv(r.sB)}</td><td>${fv(r.sA)}</td><td>${r.isNew?'<span class="chg pos">new</span>':r.pct==null?"n/a":chgHtml(r.pct)}</td><td class="${cc(r.extra)}">${sg(r.extra)}</td><td>${r.shareB.toFixed(1)}%</td><td>${r.share.toFixed(1)}%</td><td class="l n">${isGrp?"":r.up&&r.up.extra>0?nm(r.up):"none"}</td><td class="l n">${isGrp?"":r.down&&r.down.extra<0?nm(r.down):"none"}</td></tr>`;
+  $("catTable").innerHTML=`<table><thead><tr><th class="l">Category</th><th>SKUs sold</th><th>DRR before</th><th>DRR now</th><th>Qty before</th><th>Qty now</th><th>Qty delta</th><th>Sales before</th><th>Sales now</th><th>Growth</th><th>Change over ${nA} day${nA>1?"s":""}</th><th>Share before</th><th>Share now</th><th class="l">Biggest gainer</th><th class="l">Biggest decliner</th></tr></thead><tbody>${groups.map(g=>tr(g,true)).join("")}${rows.map(r=>tr(r,false)).join("")}</tbody></table>`;
+  window.__catCsv=()=>{const q=v=>`"${String(v).replace(/"/g,'""')}"`;
+    return"﻿"+["Category,SKUs sold,DRR before,DRR now,Qty before,Qty now,Qty delta,Sales before,Sales now,Growth %,Change over period A,Share before %,Share now %",...[...groups,...rows].map(r=>[q(r.cat),r.sold,r.dB.toFixed(2),r.dA.toFixed(2),r.qB,r.qA,r.qD,r.sB.toFixed(2),r.sA.toFixed(2),r.isNew?"new":r.pct==null?"":r.pct.toFixed(1),r.extra.toFixed(0),r.shareB.toFixed(1),r.share.toFixed(1)].join(","))].join("\n")};
+}
+
+/* ---------- trend: qty or sales over time for any mix of SKUs and categories ---------- */
+let TR=[],TRMET="qty",TRSM=1,TRSCALE="actual",TRFIRST=true;
+try{const s=JSON.parse(localStorage.getItem("ztrend"));if(s){TR=s.keys||[];TRMET=s.met||"qty";TRSM=s.sm||1;TRSCALE=s.scale||"actual";TRFIRST=false}}catch(e){}
+const trSave=()=>{try{localStorage.setItem("ztrend",JSON.stringify({keys:TR,met:TRMET,sm:TRSM,scale:TRSCALE}))}catch(e){}};
+function trCatalog(){
+  const items=[{key:"all",label:"All SKUs (total)",type:"Group"},{key:"grp:plant",label:"Plant (all)",type:"Group"},{key:"grp:nonplant",label:"Non-plant (all)",type:"Group"}];
+  [...new Set(RAW.skus.map(s=>s.cat))].sort().forEach(c=>items.push({key:"cat:"+c,label:c==="Unmapped"?"Unmapped (no category yet)":c,type:"Category"}));
+  RAW.skus.forEach(s=>items.push({key:"sku:"+s.id,label:s.name,type:"SKU"}));
+  return items;
+}
+function trLabel(k){
+  if(k==="all")return"All SKUs";if(k==="grp:plant")return"Plant (all)";if(k==="grp:nonplant")return"Non-plant (all)";
+  if(k.startsWith("cat:"))return"Category: "+k.slice(4);
+  const s=RAW.skus.find(x=>x.id===k.slice(4));return s?s.name:null;
+}
+const trMetric=s=>TRMET==="qty"?s.q:TRMET==="gmv"?s.g:s.q.map(q=>q*((TRMET==="lp"?s.lp:s.sp)||0));
+function trSeries(k){
+  const pick=k==="all"?()=>true:k==="grp:plant"?s=>isPlant(s.cat):k==="grp:nonplant"?s=>!isPlant(s.cat):k.startsWith("cat:")?s=>s.cat===k.slice(4):s=>s.id===k.slice(4);
+  const out=Array(T).fill(0);let any=false;
+  DATA.skus.forEach(s=>{if(pick(s)){any=true;trMetric(s).forEach((v,i)=>out[i]+=v)}});
+  return any?out:null;
+}
+const trTop=(kind,cnt)=>{
+  if(kind==="sku")return[...DATA.skus].sort((a,b)=>sum(b.q,0,T-1)-sum(a.q,0,T-1)).slice(0,cnt).map(s=>"sku:"+s.id);
+  const m={};DATA.skus.forEach(s=>m[s.cat]=(m[s.cat]||0)+sum(s.q,0,T-1));
+  return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,cnt).map(e=>"cat:"+e[0]);
+};
+function trAdd(k){
+  if(!TR.includes(k)){if(TR.length>=12){$("trNote").textContent="You can draw up to 12 lines at a time. Remove one first.";return}TR.push(k)}
+  $("trQ").value="";$("trSugg").hidden=true;trSave();drawTrend();
+}
+function trSugg(){
+  const q=$("trQ").value.trim().toLowerCase(),box=$("trSugg");
+  const items=trCatalog().filter(it=>!TR.includes(it.key)&&(!q||it.label.toLowerCase().includes(q))).slice(0,q?14:10);
+  if(!items.length){box.innerHTML='<div class="h">No matches</div>';box.hidden=false;return}
+  let last="";
+  box.innerHTML=items.map(it=>{const h=it.type!==last?`<div class="h">${it.type==="SKU"?"SKUs":it.type==="Category"?"Categories":"Groups"}</div>`:"";last=it.type;return h+`<button type="button" data-k="${esc(it.key)}">${esc(it.label)}</button>`}).join("");
+  box.hidden=false;box.querySelectorAll("button").forEach(b=>b.onclick=()=>trAdd(b.dataset.k));
+}
+function drawTrend(){
+  if(TRFIRST&&!TR.length){TR=trTop("sku",3);TRFIRST=false;trSave()}
+  TR=TR.filter(k=>trLabel(k));
+  $("trMet").value=TRMET;$("trSm").value=String(TRSM);$("trScale").value=TRSCALE;
+  const c=C();
+  $("trChips").innerHTML=TR.map((k,i)=>`<span class="sel"><i style="background:${c[i%12]}"></i>${esc(trLabel(k))}<button type="button" data-k="${esc(k)}" aria-label="Remove ${esc(trLabel(k))}">×</button></span>`).join("");
+  $("trChips").querySelectorAll("button").forEach(b=>b.onclick=()=>{TR=TR.filter(x=>x!==b.dataset.k);trSave();drawTrend()});
+  if(!TR.length){$("trNote").textContent="Search for a SKU or a category above, or use a quick button, to draw its trend.";$("trTable").innerHTML="";return}
+  const metName={qty:"Qty sold",lp:"LP value",sp:"SP value",gmv:"GMV"}[TRMET];
+  const smooth=a=>TRSM===1?a:a.map((_,i)=>{const w=a.slice(Math.max(0,i-TRSM+1),i+1);return w.reduce((x,y)=>x+y,0)/w.length});
+  const series=TR.map((k,i)=>({k,i,raw:trSeries(k)})).filter(s=>s.raw).map(s=>{
+    const mean=s.raw.reduce((a,b)=>a+b,0)/s.raw.length,sm=smooth(s.raw);
+    return{...s,mean,plot:TRSCALE==="rel"?sm.map(v=>mean>0?v/mean*100:0):sm};
+  });
+  const fmt=v=>TRSCALE==="rel"?Math.round(v)+"":TRMET==="qty"?num(v):inr(v);
+  $("trNote").textContent=`${metName} per day, ${lbl(0)} to ${lbl(T-1)} (${T} day${T>1?"s":""}; change the range with the Dates filter at the top). ${TRSM>1?`Each point is the ${TRSM}-day average. `:""}${TRSCALE==="rel"?"Each line is shown as a percentage of its own average, so a small SKU and a big category can be compared by shape. ":""}Click a name under the chart to hide or show a line.`;
+  mk("cTrend",{type:"line",data:{labels:days.map((_,i)=>lbl(i)),datasets:series.map(s=>({label:trLabel(s.k).length>46?trLabel(s.k).slice(0,45)+"…":trLabel(s.k),data:s.plot,borderColor:c[s.i%12],backgroundColor:c[s.i%12],borderWidth:2.5,pointRadius:T<=45?3:0,pointHoverRadius:5,tension:.25}))},
+    options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+fmt(x.raw)}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},beginAtZero:true,ticks:{callback:v=>fmt(v)}}}}});
+  const vf=v=>TRMET==="qty"?num(v):inr(v),af=v=>TRMET==="qty"?(Math.round(v*10)/10).toLocaleString("en-IN"):inr(v);
+  $("trTable").innerHTML=`<table><thead><tr><th class="l">Line</th><th>Total</th><th>Average per day</th><th>Best day</th><th>Latest day</th><th>Last 7 days vs the 7 before</th></tr></thead><tbody>${series.map(s=>{
+    const tot=s.raw.reduce((a,b)=>a+b,0),pk=Math.max(...s.raw),pi=s.raw.indexOf(pk),l7=sum(s.raw,T-7,T-1),p7=sum(s.raw,T-14,T-8),tr=T>=14?chg(l7,p7):null;
+    return`<tr><td class="l n"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c[s.i%12]};margin-right:8px"></i>${esc(trLabel(s.k))}</td><td>${vf(tot)}</td><td>${af(tot/T)}</td><td>${vf(pk)} <span class="note" style="margin:0;display:inline">${lbl(pi)}</span></td><td>${vf(s.raw[T-1])}</td><td>${tr==null?"n/a":chgHtml(tr)}</td></tr>`}).join("")}</tbody></table>`;
+}
+
+/* ================= Growth control tower: sales -> SKU -> ads -> stock -> actions ================= */
+const GTABS=["ct","sa","ads","inv","act"];
+// Ad rows are [date, sku, campaign, spend, sales, impressions, clicks, orders, level]. A SKU-level report and a campaign-level
+// report for the same day describe the same spend, so each day uses whichever level shows more spend (the complete one).
+const adLvl=x=>x[8]==="c"?"c":"s";
+function adsRows(){
+  if(adsRows.src===GROW)return adsRows.out;
+  const all=GROW["ads"]||[],byDay={};
+  all.forEach(x=>{const o=byDay[x[0]]??={s:0,c:0};o[adLvl(x)]+=x[3]});
+  const out=all.filter(x=>{const o=byDay[x[0]];return adLvl(x)==="s"?o.s>=o.c:o.c>o.s});
+  adsRows.src=GROW;adsRows.out=out;return out;
+}
+let CT={end:"",n:7,thr:10,cover:7,roas:3},AN=null,ACTDRAFT=null,ACTEDIT=null;
+try{Object.assign(CT,JSON.parse(localStorage.getItem("zct"))||{})}catch(e){}
+const ctSave=()=>{try{localStorage.setItem("zct",JSON.stringify(CT))}catch(e){}};
+const addDays=(s,k)=>new Date(Date.parse(s)+k*864e5).toISOString().slice(0,10);
+const fd=s=>s?new Date(s+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"}):"";
+const dayDiff=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
+const ISSUES={"Bestseller declining":"Replenish stock and monitor recovery","High spend, low ROAS":"Review bids, targeting and budget","Low sales, adequate stock":"Test listing improvements or targeted ads","Strong growth, low cover":"Raise replenishment request","High ROAS, low sales volume":"Test a controlled budget increase","Out of stock":"Raise an urgent replenishment request","Ad spend without sales":"Pause or fix targeting, and check the listing and price","Other":""};
+const STATUS_CLS={"Growing":"rise","Declining":"slip","New Product":"neww","Stable":"flat","No Current Sales":"flat"};
+const sChip=s=>`<span class="chip ${STATUS_CLS[s]||"flat"}">${s}</span>`;
+const flagsHtml=a=>a.map(f=>`<span class="flag">${esc(f)}</span>`).join("");
+const gHtml=r=>r.isNew?'<span class="chg pos">New</span>':r.g==null?"n/a":chgHtml(r.g);
+const sgm=x=>`<span class="${cc(x)}">${x>=0?"+":"−"}${inr(Math.abs(x))}</span>`;
+const covTxt=r=>r.stock==null?"n/a":r.drr<=0?"No sales":(Math.round(r.cover*10)/10).toLocaleString("en-IN");
+
+function syncBar(){
+  if(!CT.end||CT.end>RAW.days[RAW.days.length-1]||CT.end<RAW.days[0])CT.end=RAW.days[RAW.days.length-1];
+  $("ctEnd").min=RAW.days[0];$("ctEnd").max=RAW.days[RAW.days.length-1];$("ctEnd").value=CT.end;$("ctN").value=String(CT.n);
+  $("ctThr").value=CT.thr;$("ctCover").value=CT.cover;$("ctRoas").value=CT.roas;
+  const cS=addDays(CT.end,-(CT.n-1)),pE=addDays(CT.end,-CT.n),pS=addDays(CT.end,-(2*CT.n-1));
+  $("ctRange").textContent=`${fd(cS)} to ${fd(CT.end)} against ${fd(pS)} to ${fd(pE)}`;
+}
+function rootCause(o,haveInv,haveAds){
+  if(o.chg>=0)return"";
+  if(haveInv&&o.stock===0)return"Out of stock";
+  if(haveInv&&o.cover!=null&&o.drr>0&&o.cover<CT.cover)return"Low stock cover";
+  if(haveAds&&o.pSpend>0&&o.spend<o.pSpend*0.7)return`Ad spend cut ${Math.round((1-o.spend/o.pSpend)*100)}%`;
+  if(haveAds&&o.spend>0&&o.roas!=null&&o.roas<o.tgt)return"Ads below target ROAS";
+  if(o.asp&&o.pasp&&o.asp>o.pasp*1.05)return`Price up ${Math.round((o.asp/o.pasp-1)*100)}% or fewer discounts`;
+  if(o.asp&&o.pasp&&o.asp<o.pasp*0.95)return`Price or discount change (${Math.round((o.asp/o.pasp-1)*100)}%)`;
+  if(o.pu>0&&o.cu<o.pu*0.9)return"Demand or visibility drop: check search and listing";
+  return"Review";
+}
+function analyze(){
+  const n=CT.n,cS=addDays(CT.end,-(n-1)),pE=addDays(CT.end,-n),pS=addDays(CT.end,-(2*n-1));
+  const ci=idxIn(cS,CT.end),pi=idxIn(pS,pE);
+  const adsBy={};let tSp=0,tAs=0,pSp=0,pAs=0;
+  adsRows().forEach(([d,sku,camp,sp,sa])=>{
+    const cur=d>=cS&&d<=CT.end,prev=d>=pS&&d<=pE;if(!cur&&!prev)return;
+    const o=adsBy[sku]??={cs:0,ca:0,ps:0,pa:0};
+    if(cur){o.cs+=sp;o.ca+=sa;tSp+=sp;tAs+=sa}else{o.ps+=sp;o.pa+=sa;pSp+=sp;pAs+=sa}
+  });
+  const stock={},inb={},inSnap=new Set();GROW.invLatest.forEach(([sku,loc,st,ib])=>{stock[sku]=(stock[sku]||0)+st;inb[sku]=(inb[sku]||0)+ib;inSnap.add(sku)});
+  const haveInv=GROW.invDates.length>0,haveAds=adsRows().length>0,hasSkuAds=adsRows().some(x=>adLvl(x)==="s");
+  const camps={};
+  adsRows().forEach(([d,sku,camp,sp,sa,imp,clk,ord])=>{
+    const cur=d>=cS&&d<=CT.end,prev=d>=pS&&d<=pE;if(!cur&&!prev)return;const nm=camp||"(no campaign)";
+    const o=camps[nm]??={n:nm,cs:0,ca:0,ps:0,pa:0,imp:0,clk:0,ord:0,status:(GROW.adsStatus||{})[camp]||""};
+    if(cur){o.cs+=sp;o.ca+=sa;o.imp+=imp||0;o.clk+=clk||0;o.ord+=ord||0}else{o.ps+=sp;o.pa+=sa}
+  });
+  const rows=RAW.skus.map(s=>{
+    const cur=ci.reduce((a,i)=>a+s.v[i],0),prev=pi.reduce((a,i)=>a+s.v[i],0),cu=ci.reduce((a,i)=>a+s.q[i],0),pu=pi.reduce((a,i)=>a+s.q[i],0);
+    const ad=adsBy[s.id]||{cs:0,ca:0,ps:0,pa:0},isNew=prev<=0&&cur>0,g=prev>0?(cur-prev)/prev*100:null;
+    const drr=cu/n,st=haveInv&&inSnap.has(s.id)?stock[s.id]:null,cover=st==null?null:drr>0?st/drr:null,roas=ad.cs>0?ad.ca/ad.cs:null,tgt=s.troas||CT.roas;
+    const status=isNew?"New Product":cur<=0?"No Current Sales":(prev>0&&g>=CT.thr)?"Growing":(prev>0&&g<=-CT.thr)?"Declining":"Stable";
+    const flags=[];
+    if(haveInv&&st===0&&(cur>0||prev>0))flags.push("Out of stock");
+    else if(haveInv&&drr>0&&cover!=null&&cover<CT.cover)flags.push("Low stock");
+    if(haveAds&&ad.cs>0&&ad.ca===0)flags.push("Ad spend, no sales");
+    else if(haveAds&&roas!=null&&roas<tgt)flags.push("ROAS below target");
+    if(s.utgt&&drr<s.utgt*0.8)flags.push("Below unit target");
+    const o={id:s.id,name:s.name,cat:s.cat,cur,prev,chg:cur-prev,g,isNew,cu,pu,spend:ad.cs,adSales:ad.ca,pSpend:ad.ps,roas,tgt,stock:st,inbound:inb[s.id]||0,drr,cover,status,flags,utgt:s.utgt,asp:cu>0?cur/cu:null,pasp:pu>0?prev/pu:null};
+    o.cause=rootCause(o,haveInv,haveAds);return o;
+  });
+  const totCur=rows.reduce((a,r)=>a+r.cur,0),totPrev=rows.reduce((a,r)=>a+r.prev,0);
+  rows.forEach(r=>r.share=totCur?r.cur/totCur*100:0);
+  AN={rows,ci,pi,cS,pS,pE,n,end:CT.end,haveInv,haveAds,hasSkuAds,camps:Object.values(camps),totCur,totPrev,totUnits:rows.reduce((a,r)=>a+r.cu,0),tSp,tAs,pSp,pAs,
+    growth:totPrev>0?(totCur-totPrev)/totPrev*100:null,roas:tSp>0?tAs/tSp:null,tacos:haveAds&&totCur>0?tSp/totCur*100:null,
+    low:rows.filter(r=>r.flags.includes("Low stock")||r.flags.includes("Out of stock"))};
+  return AN;
+}
+function startAction(d){ACTDRAFT=d;ACTEDIT=null;show("act")}
+function issueFor(r,kind){
+  if(kind==="stock")return r.status==="Growing"?"Strong growth, low cover":r.stock===0?"Out of stock":"Bestseller declining";
+  if(kind==="loss")return r.cause==="Out of stock"||r.cause==="Low stock cover"?"Bestseller declining":r.cause&&r.cause.startsWith("Ad")?"High spend, low ROAS":"Low sales, adequate stock";
+  if(kind==="ads0")return"Ad spend without sales";
+  return"High spend, low ROAS";
+}
+const draftFor=(r,kind)=>({sku:r.id,issue:issueFor(r,kind),cause:kind==="loss"?(r.cause||""):kind==="stock"?`${r.stock} units, ${covTxt(r)} days of cover at ${(Math.round(r.drr*10)/10)} units a day`:kind==="ads0"?`Spent ${inr(r.spend)} with no attributed sales`:`ROAS ${r.roas.toFixed(1)}x against a target of ${r.tgt}x`,exp:kind==="loss"?Math.round(Math.abs(r.chg)):""});
+
+/* ---------- Control Tower ---------- */
+function drawCt(){
+  const A=analyze(),c=C(),n=A.n,r0=A.rows;
+  $("ctNote").textContent=`Sales here are GMV, so they compare directly with advertising's attributed sales. Current period ${fd(A.cS)} to ${fd(A.end)} (${n} days), previous ${fd(A.pS)} to ${fd(A.pE)}. Growth of ${CT.thr}% or more counts as Growing, a fall of ${CT.thr}% or more as Declining; change these in the bar above.`;
+  const lastSales=RAW.days[RAW.days.length-1],missing=[];
+  for(let d=A.pS;d<=A.end;d=addDays(d,1))if(!RAW.days.includes(d))missing.push(d);
+  const adDates=[...new Set(adsRows().map(x=>x[0]))].sort(),invD=GROW.invDates;
+  const known=new Set(RAW.skus.map(s=>s.id)),unAds=[...new Set(adsRows().map(x=>x[1]))].filter(i=>i&&!known.has(i)).length,unInv=[...new Set(GROW.invLatest.map(x=>x[0]))].filter(i=>!known.has(i)).length;
+  const adMiss=adsRows().length?(()=>{let k=0;for(let d=A.cS;d<=A.end;d=addDays(d,1))if(!adDates.includes(d))k++;return k})():null;
+  $("ctHealth").innerHTML=[
+    `<div class="hc"><b>Sales</b> through ${fd(lastSales)}. ${missing.length?`<span class="bad">${missing.length} day${missing.length>1?"s":""} missing in these two periods: ${missing.slice(0,5).map(fd).join(", ")}${missing.length>5?"...":""}</span>`:'<span class="ok">No missing days.</span>'}</div>`,
+    `<div class="hc"><b>Ads</b> ${adsRows().length?`through ${fd(adDates[adDates.length-1])}, ${adDates.length} days loaded. ${adMiss?`<span class="bad">${adMiss} day${adMiss>1?"s":""} without ad data in the current period.</span>`:'<span class="ok">Current period covered.</span>'}${unAds?` <span class="bad">${unAds} SKU ID${unAds>1?"s":""} do not match.</span>`:""}`:'<span class="bad">No advertising data yet.</span> Upload it on the Ads tab.'}</div>`,
+    `<div class="hc"><b>Inventory</b> ${invD.length?`latest snapshot ${fd(invD[invD.length-1])} (${dayDiff(invD[invD.length-1],lastSales)} day${dayDiff(invD[invD.length-1],lastSales)===1?"":"s"} before the latest sales), ${invD.length} snapshot${invD.length>1?"s":""} kept, ${new Set(GROW.invLatest.map(x=>x[1])).size} location${new Set(GROW.invLatest.map(x=>x[1])).size>1?"s":""}.${unInv?` <span class="bad">${unInv} SKU ID${unInv>1?"s":""} do not match.</span>`:""}${A.rows.filter(r=>r.stock==null&&r.cur>0).length?` <span class="bad">${A.rows.filter(r=>r.stock==null&&r.cur>0).length} selling SKU${A.rows.filter(r=>r.stock==null&&r.cur>0).length>1?"s are":" is"} not in the snapshot, so their stock is unknown.</span>`:""}`:'<span class="bad">No stock snapshot yet.</span> Upload one on the Inventory tab.'}</div>`].join("");
+  $("ctKpis").innerHTML=
+    kpi(`${n}-day sales`,inr(A.totCur),`${num(A.totUnits)} units`)+
+    kpi("Sales growth",A.growth==null?"n/a":pc(A.growth),A.totPrev>0?`vs ${inr(A.totPrev)} in the previous ${n} days`:"no sales in the previous period",tone(A.growth))+
+    kpi("Ad spend",A.haveAds?inr(A.tSp):"n/a",A.haveAds?`${A.pSp>0?pc(chg(A.tSp,A.pSp))+" vs previous":"attributed "+inr(A.tAs)}`:"upload ads data")+
+    kpi("ROAS",A.roas==null?"n/a":A.roas.toFixed(2)+"x",A.roas==null?"needs ads data":`attributed ${inr(A.tAs)}${A.tacos!=null?` · TACoS ${A.tacos.toFixed(1)}%`:""}`,A.roas==null?"":A.roas>=CT.roas?"var(--good)":"var(--bad)")+
+    kpi("Low stock SKUs",A.haveInv?String(A.low.length):"n/a",A.haveInv?`under ${CT.cover} days of cover or out of stock`:"upload a stock snapshot",A.low.length?"var(--bad)":"");
+  // alerts
+  const top=(arr,f)=>[...arr].sort(f).slice(0,6);
+  const cz=A.camps.filter(c=>c.cs>0&&c.ca===0).map(c=>({...c,id:"camp:"+c.n,name:c.n})),cl2=A.camps.filter(c=>c.cs>0&&c.ca>0&&c.ca/c.cs<CT.roas).map(c=>({...c,id:"camp:"+c.n,name:c.n}));
+  const lowS=top(A.low,(a,b)=>b.cur-a.cur),neg=A.rows.filter(r=>r.status==="Declining"&&r.chg<0),negS=top(neg,(a,b)=>a.chg-b.chg),ad0=A.rows.filter(r=>r.flags.includes("Ad spend, no sales")),ad0S=top(ad0,(a,b)=>b.spend-a.spend),rl=A.rows.filter(r=>r.flags.includes("ROAS below target")),rlS=top(rl,(a,b)=>b.spend-a.spend);
+  const card=(title,sub,all,shown,line,kind,flagFilter)=>`<div class="alert"><h3>${title}<span class="cnt ${all.length?"bad":"ok"}">${all.length}</span></h3><div class="sub2">${sub}</div>${shown.length?`<ul>${shown.map(r=>`<li><div class="n"><b title="${esc(r.name)}">${esc(r.name)}</b><span>${line(r)}</span></div><button class="btn sm" data-ak="${kind}" data-id="${esc(r.id)}" type="button">+ Action</button></li>`).join("")}</ul>${all.length>shown.length?`<div class="note" style="margin:8px 0 0">${all.length-shown.length} more. <a href="#" data-flag="${flagFilter}" style="color:var(--accent)">${flagFilter==="@ads"?"See all on the Ads tab":"See all in SKU Analysis"}</a></div>`:""}`:`<div class="note" style="margin:6px 0 0">${(kind==="stock"&&!A.haveInv)||((kind==="ads0"||kind==="roas")&&!A.haveAds)?"Needs data. Upload it on the "+(kind==="stock"?"Inventory":"Ads")+" tab.":"Nothing to flag."}</div>`}</div>`;
+  $("ctAlerts").innerHTML=
+    card("Low stock",`Under ${CT.cover} days of cover, biggest sellers first`,A.low,lowS,r=>r.stock===0?"Out of stock":`${r.stock} units · ${covTxt(r)} days · ${Math.round(r.drr*10)/10}/day`,"stock","Low stock")+
+    card("Negative growth",`Declining by ${CT.thr}% or more, biggest loss first`,neg,negS,r=>`${sgm(r.chg)} (${r.g==null?"":pc(r.g)}) · ${esc(r.cause||"")}`,"loss","")+
+    (A.hasSkuAds||!A.camps.length
+      ?card("Ad spend without sales","Spend with no attributed sales in the period",ad0,ad0S,r=>`${inr(r.spend)} spent`,"ads0","Ad spend, no sales")+
+       card("ROAS below target","Spending, but under the SKU's target ROAS",rl,rlS,r=>`${r.roas.toFixed(1)}x against ${r.tgt}x · ${inr(r.spend)} spent`,"roas","ROAS below target")
+      :card("Campaigns with spend, no sales","Spend with no attributed sales in the period",cz,top(cz,(a,b)=>b.cs-a.cs),r=>`${inr(r.cs)} spent${r.status==="PAUSED"?" · paused":""}`,"camp0","@ads")+
+       card("Campaigns below target ROAS",`Under the ${CT.roas}x default target`,cl2,top(cl2,(a,b)=>b.cs-a.cs),r=>`${(r.ca/r.cs).toFixed(1)}x · ${inr(r.cs)} spent${r.status==="PAUSED"?" · paused":""}`,"campRoas","@ads"));
+  document.querySelectorAll("#ctAlerts [data-ak]").forEach(b=>b.onclick=()=>{
+    const id=b.dataset.id;
+    if(id.startsWith("camp:")){const c=A.camps.find(x=>x.n===id.slice(5));const zero=b.dataset.ak==="camp0";startAction({pname:"Campaign: "+c.n,issue:zero?"Ad spend without sales":"High spend, low ROAS",cause:zero?`Spent ${inr(c.cs)} with no attributed sales`:`ROAS ${(c.ca/c.cs).toFixed(1)}x against a ${CT.roas}x target on ${inr(c.cs)} spend`});return}
+    startAction(draftFor(A.rows.find(x=>x.id===id),b.dataset.ak))});
+  document.querySelectorAll("#ctAlerts [data-flag]").forEach(a=>a.onclick=e=>{e.preventDefault();if(a.dataset.flag==="@ads"){show("ads");return}SA.flag=a.dataset.flag;SA.stat="";SA.sort="abs";show("sa")});
+  // trend
+  const lab=[],curV=[],prevV=[];
+  for(let i=0;i<n;i++){const dc=addDays(A.cS,i),dp=addDays(A.pS,i),xc=RAW.days.indexOf(dc),xp=RAW.days.indexOf(dp);lab.push(fd(dc));curV.push(xc<0?null:RAW.skus.reduce((a,s)=>a+s.v[xc],0));prevV.push(xp<0?null:RAW.skus.reduce((a,s)=>a+s.v[xp],0))}
+  $("ctTrendNote").textContent=`Each day of the current period against the same day of the previous period. Days with no uploaded sales are left blank, not counted as zero.`;
+  mk("ctTrend",{type:"line",data:{labels:lab,datasets:[{label:`Current (${fd(A.cS)} to ${fd(A.end)})`,data:curV,borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:4,tension:.25,spanGaps:false},{label:`Previous (${fd(A.pS)} to ${fd(A.pE)})`,data:prevV,borderColor:css("--muted"),backgroundColor:css("--muted"),borderDash:[5,4],borderWidth:2,pointRadius:3,tension:.25,spanGaps:false}]},
+    options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label.split(" (")[0]+": "+inr(x.raw)}}},scales:{x:{grid:{display:false}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true,ticks:{callback:v=>inr(v)}}}}});
+  // category
+  const byC={};A.rows.forEach(r=>{const o=byC[r.cat]??={cat:r.cat,cur:0,prev:0};o.cur+=r.cur;o.prev+=r.prev});
+  const cats=Object.values(byC).filter(o=>o.cur>0||o.prev>0).sort((a,b)=>b.cur-a.cur);
+  mk("ctCat",{type:"bar",data:{labels:cats.map(o=>o.cat==="Unmapped"?"Uncategorised":o.cat),datasets:[{label:"Previous",data:cats.map(o=>o.prev),backgroundColor:css("--pre"),borderRadius:3},{label:"Current",data:cats.map(o=>o.cur),backgroundColor:c[0],borderRadius:3}]},
+    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+inr(x.raw),afterBody:i=>{const o=cats[i[0].dataIndex];return o.prev>0?"Change "+pc((o.cur-o.prev)/o.prev*100):"New"}}}},scales:{x:{grid:{display:false},ticks:{maxRotation:40,autoSkip:false}},y:yMoney()}}});
+  // top 10 + tables
+  const t10=[...A.rows].sort((a,b)=>b.cur-a.cur).slice(0,10).filter(r=>r.cur>0);
+  mk("ctTop",{type:"bar",data:{labels:t10.map(r=>short(r.name)),datasets:[{data:t10.map(r=>r.cur),backgroundColor:c[1],borderRadius:3}]},options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>inr(x.raw)+" · "+t10[x.dataIndex].share.toFixed(1)+"% of sales"}}},scales:{x:yMoney(),y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:11}}}}}});
+  const gainers=[...A.rows].filter(r=>r.chg>0).sort((a,b)=>b.chg-a.chg).slice(0,10),losers=[...A.rows].filter(r=>r.chg<0).sort((a,b)=>a.chg-b.chg).slice(0,10);
+  const tbl=(rows,loss)=>rows.length?`<table><thead><tr><th class="l">SKU</th><th>${loss?"Sales loss":"Sales change"}</th><th>Growth</th>${loss?'<th class="l">Likely cause</th>':""}</tr></thead><tbody>${rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td>${sgm(r.chg)}</td><td>${gHtml(r)}</td>${loss?`<td class="l n">${esc(r.cause||"")}</td>`:""}</tr>`).join("")}</tbody></table>`:'<div class="note">None in this period.</div>';
+  $("ctGain").innerHTML=tbl(gainers,false);$("ctLoss").innerHTML=tbl(losers,true);
+  mk("ctDrain",{type:"bar",data:{labels:losers.map(r=>short(r.name)),datasets:[{data:losers.map(r=>-r.chg),backgroundColor:css("--bad"),borderRadius:3}]},options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>"Lost "+inr(x.raw)+" ("+(losers[x.dataIndex].g==null?"":pc(losers[x.dataIndex].g))+")"}}},scales:{x:yMoney(),y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:11}}}}}});
+  // ROAS
+  const byCamp=A.haveAds&&!A.hasSkuAds&&A.camps.length>0;
+  const ro=byCamp?A.camps.filter(c=>c.cs>0).sort((a,b)=>b.cs-a.cs).slice(0,15).map(c=>({name:c.n,roas:c.ca/c.cs,tgt:CT.roas,spend:c.cs})):A.rows.filter(r=>r.spend>0).sort((a,b)=>b.spend-a.spend).slice(0,15);
+  $("ctRoasNote").textContent=!A.haveAds?"Upload advertising data on the Ads tab to see ROAS.":byCamp?`By campaign, because the report has no SKU IDs. Green meets the ${CT.roas}x target, red is below it.`:`The ${ro.length} SKUs with the most ad spend. Green meets the target, red is below it; the marker is each SKU's target.`;
+  mk("ctRoasC",{type:"bar",data:{labels:ro.map(r=>short(r.name)),datasets:[{label:"ROAS",data:ro.map(r=>r.roas),backgroundColor:ro.map(r=>r.roas>=r.tgt?css("--good"):css("--bad")),borderRadius:3},{type:"line",label:"Target",data:ro.map(r=>r.tgt),showLine:false,pointStyle:"rectRot",pointRadius:6,borderColor:css("--fg"),backgroundColor:css("--fg")}]},
+    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+x.raw.toFixed(2)+"x"}}},scales:{x:{grid:{display:false},ticks:{maxRotation:50,autoSkip:false,font:{size:10}}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true,ticks:{callback:v=>v+"x"}}}}});
+  // cover
+  const cv=A.rows.filter(r=>r.stock!=null&&r.drr>0).sort((a,b)=>a.cover-b.cover).slice(0,20);
+  $("ctCoverNote").textContent=A.haveInv?`The ${cv.length} selling SKUs with the least stock cover. Red is under ${CT.cover} days. Stock is the latest snapshot across all locations, so a single location can still be out of stock.`:"Upload a stock snapshot on the Inventory tab to see days of cover.";
+  mk("ctCover",{type:"bar",data:{labels:cv.map(r=>short(r.name)),datasets:[{label:"Days of cover",data:cv.map(r=>r.cover),backgroundColor:cv.map(r=>r.cover<CT.cover?css("--bad"):css("--good")),borderRadius:3}]},
+    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>(Math.round(x.raw*10)/10)+" days · "+cv[x.dataIndex].stock+" units at "+(Math.round(cv[x.dataIndex].drr*10)/10)+"/day"}}},scales:{x:{grid:{display:false},ticks:{maxRotation:50,autoSkip:false,font:{size:10}}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
+  $("wrOut").hidden=true;$("wrCopy").hidden=true;$("wrDl").hidden=true;$("wrMsg").textContent="";
+}
+const short=s=>s.length>30?s.slice(0,29)+"…":s;
+
+/* ---------- weekly review text ---------- */
+function weeklyReview(){
+  const A=analyze(),L=[],money=inr,top=(a,f,k)=>[...a].sort(f).slice(0,k);
+  const gain=top(A.rows.filter(r=>r.chg>0),(a,b)=>b.chg-a.chg,5),loss=top(A.rows.filter(r=>r.chg<0),(a,b)=>a.chg-b.chg,5);
+  const totGain=A.rows.filter(r=>r.chg>0).reduce((a,r)=>a+r.chg,0);
+  const byC={};A.rows.forEach(r=>{const o=byC[r.cat]??={cat:r.cat,chg:0,cur:0,prev:0};o.chg+=r.chg;o.cur+=r.cur;o.prev+=r.prev});
+  const catUp=top(Object.values(byC).filter(o=>o.chg>0),(a,b)=>b.chg-a.chg,3);
+  const camp={};adsRows().forEach(([d,sku,cn,sp,sa])=>{const cur=d>=A.cS&&d<=A.end,prev=d>=A.pS&&d<=A.pE;if(!cur&&!prev)return;const o=camp[cn||"(no campaign)"]??={n:cn||"(no campaign)",cs:0,ca:0,ps:0,pa:0};if(cur){o.cs+=sp;o.ca+=sa}else{o.ps+=sp;o.pa+=sa}});
+  const camps=Object.values(camp),campGood=top(camps.filter(o=>o.cs>0&&o.ca/o.cs>=CT.roas),(a,b)=>b.ca/b.cs-a.ca/a.cs,3),campBad=camps.filter(o=>o.cs>0&&((o.ca/o.cs<CT.roas)||(o.ps>0&&o.pa/o.ps>0&&(o.ca/o.cs)<(o.pa/o.ps)*0.8)));
+  const asp=A.rows.filter(r=>r.asp&&r.pasp&&Math.abs(r.asp/r.pasp-1)>0.05&&Math.abs(r.chg)>0);
+  const acts=GROW.actions,inP=d=>d&&d>=A.cS&&d<=addDays(A.end,7);
+  const done=acts.filter(a=>a.status==="Completed"&&(inP(a.due_date)||inP(a.week_start)||(a.week_start&&a.week_start>=A.pS&&a.week_start<=A.end)));
+  const open=top(acts.filter(a=>a.status!=="Completed"),(a,b)=>(+b.expected_impact||0)-(+a.expected_impact||0),3);
+  const per=A.n===7?"Week-on-week":"Period-on-period";
+  L.push("Ugaoo × Zepto — Weekly Growth Review","",`Reporting period: ${fd(A.cS)} – ${fd(A.end)} ${new Date(A.end+"T00:00:00").getFullYear()} (compared with ${fd(A.pS)} – ${fd(A.pE)})`,"Prepared by: Growth Analytics","");
+  L.push("1. EXECUTIVE SUMMARY",`Total sales (GMV): ${money(A.totCur)}`,`${per} sales growth: ${A.growth==null?"n/a (no sales in the previous period)":pc(A.growth)}`,`Units sold: ${num(A.totUnits)}`,
+    `Advertising spend: ${A.haveAds?money(A.tSp):"no advertising data uploaded"}`,`Overall ROAS: ${A.roas==null?"n/a":A.roas.toFixed(2)+"x"}${A.tacos!=null?` (TACoS ${A.tacos.toFixed(1)}%)`:""}`,
+    `Key inventory risks: ${!A.haveInv?"no stock snapshot uploaded":A.low.length?`${A.low.length} SKU${A.low.length>1?"s":""} under ${CT.cover} days of cover: ${top(A.low,(a,b)=>b.cur-a.cur,5).map(r=>`${short(r.name)} (${r.stock===0?"out of stock":covTxt(r)+" days"})`).join("; ")}`:"none under "+CT.cover+" days of cover"}`,"");
+  L.push("2. GROWTH DRIVERS","Top-performing SKUs and their share of the sales increase:");
+  gain.length?gain.forEach(r=>L.push(`  - ${r.name}: ${money(r.chg)} (${r.isNew?"new":pc(r.g)}), ${totGain?(r.chg/totGain*100).toFixed(0):0}% of all gains`)):L.push("  - none");
+  L.push("Categories with the strongest momentum:");catUp.length?catUp.forEach(o=>L.push(`  - ${o.cat==="Unmapped"?"Uncategorised":o.cat}: ${money(o.chg)}${o.prev>0?` (${pc((o.cur-o.prev)/o.prev*100)})`:""}`)):L.push("  - none");
+  L.push("Advertising campaigns with efficient attributed sales:");campGood.length?campGood.forEach(o=>L.push(`  - ${o.n}: ${(o.ca/o.cs).toFixed(1)}x on ${money(o.cs)} spend`)):L.push(A.haveAds?"  - none at or above the target ROAS":"  - no advertising data");
+  if(A.haveInv&&GROW.invDates.length>1){const hist=GROW.invHist,pd=GROW.invDates.length-2,back=Object.keys(hist).filter(k=>hist[k][pd]===0&&hist[k][pd+1]>0).map(k=>(RAW.skus.find(s=>s.id===k)||{}).name).filter(Boolean).slice(0,5);
+    L.push("Products where availability improved (back in stock since the previous snapshot):");back.length?back.forEach(x=>L.push("  - "+x)):L.push("  - none")}
+  L.push("","3. SALES DRAINERS AND RISKS","SKUs with the largest absolute sales decline:");
+  loss.length?loss.forEach(r=>L.push(`  - ${r.name}: ${money(r.chg)} (${r.g==null?"":pc(r.g)}). Likely cause: ${r.cause||"review"}`)):L.push("  - none");
+  L.push("Products with low stock cover or stockout risk:");A.low.length?top(A.low,(a,b)=>b.cur-a.cur,5).forEach(r=>L.push(`  - ${r.name}: ${r.stock===0?"out of stock":r.stock+" units, "+covTxt(r)+" days"}`)):L.push(A.haveInv?"  - none":"  - no stock data");
+  L.push("Campaigns with deteriorating ROAS or excessive spend:");campBad.length?campBad.slice(0,5).forEach(o=>L.push(`  - ${o.n}: ${(o.ca/o.cs).toFixed(1)}x on ${money(o.cs)}${o.ps>0&&o.pa>0?` (was ${(o.pa/o.ps).toFixed(1)}x)`:""}`)):L.push(A.haveAds?"  - none":"  - no advertising data");
+  L.push("Changes in pricing or discounts that may explain performance:");asp.length?top(asp,(a,b)=>Math.abs(b.chg)-Math.abs(a.chg),4).forEach(r=>L.push(`  - ${r.name}: average price per unit ${pc((r.asp/r.pasp-1)*100)} (${money(r.pasp)} to ${money(r.asp)})`)):L.push("  - no large price movements");
+  L.push("","4. ACTIONS COMPLETED");done.length?done.forEach(a=>L.push(`Action taken: ${a.proposed_action||a.issue_type} (${a.product_name||"all"})`,`Result observed: ${a.actual_impact?"actual impact "+money(+a.actual_impact):"not recorded"}`,`Incremental sales or cost impact: ${a.actual_impact?money(+a.actual_impact):"n/a"}`,`Next step: ${a.learning||"n/a"}`,"")):L.push("None recorded as completed in this period.","");
+  L.push("5. PRIORITIES FOR NEXT WEEK","Priority | Action | Owner | Deadline | Success metric");
+  open.length?open.forEach((a,i)=>L.push(`${i+1} | ${a.proposed_action||a.issue_type} (${a.product_name||"all"}) | ${a.owner||"unassigned"} | ${a.due_date?fd(a.due_date):"no date"} | ${(+a.expected_impact)?"+"+money(+a.expected_impact)+" sales":"to be set"}`)):L.push("No open actions. Add them on the Actions tab.");
+  const up=A.rows.filter(r=>r.roas!=null&&r.roas>=r.tgt*1.5&&r.spend<(A.tSp/Math.max(1,A.rows.filter(x=>x.spend>0).length)));
+  L.push("","6. DECISIONS REQUIRED",`Advertising budget changes: ${A.haveAds?[(up.length?`consider a controlled increase for ${up.slice(0,3).map(r=>r.name).join(", ")}`:""),(A.rows.filter(r=>r.flags.includes("Ad spend, no sales")).length?`review ${A.rows.filter(r=>r.flags.includes("Ad spend, no sales")).length} SKU(s) spending without attributed sales`:""),(A.rows.filter(r=>r.flags.includes("ROAS below target")).length?`${A.rows.filter(r=>r.flags.includes("ROAS below target")).length} SKU(s) below target ROAS`:"")].filter(Boolean).join("; ")||"none flagged":"no advertising data"}`,
+    `Replenishment or inventory decisions: ${A.haveInv?(A.low.length?`${A.low.length} SKU(s) need a replenishment review, starting with ${top(A.low,(a,b)=>b.cur-a.cur,2).map(r=>r.name).join(" and ")}`:"none flagged"):"no stock data"}`,
+    `Pricing or promotional approvals: ${asp.length?`${asp.length} SKU(s) moved more than 5% in average price`:"none flagged"}`,
+    `Assortment or listing changes: ${A.rows.filter(r=>r.status==="No Current Sales"&&r.prev>0).length} SKU(s) sold last period but not this one`,"",
+    "Note: attributed sales and ROAS are the platform's attribution. Unless a controlled test shows otherwise, do not read them as sales caused by advertising.");
+  return L.join("\n");
+}
+
+/* ---------- SKU Analysis ---------- */
+let SA={q:"",cat:"",stat:"",flag:"",sort:"abs"};
+function fillCatSelect(sel,val){
+  const cats=[...new Set(RAW.skus.map(s=>s.cat))].sort(),plant=cats.filter(isPlant),other=cats.filter(x=>!isPlant(x)),sig=cats.join("|"),o=(v,l)=>`<option value="${esc(v)}">${esc(l)}</option>`;
+  if(sel.dataset.sig!==sig){sel.dataset.sig=sig;sel.innerHTML=o("","All categories")+o("@plant","Plant (all)")+(plant.length>1?`<optgroup label="Plant, by category">${plant.map(c=>o("cat:"+c,c)).join("")}</optgroup>`:"")+o("@nonplant","Non-plant (everything except Plant)")+`<optgroup label="Non-plant, by category">${other.map(c=>o("cat:"+c,c==="Unmapped"?"Uncategorised":c)).join("")}</optgroup>`}
+  sel.value=val;
+}
+function saRows(){
+  const A=analyze(),q=SA.q.trim().toLowerCase();
+  let rows=A.rows.filter(r=>(r.cur>0||r.prev>0||r.stock>0||r.spend>0)&&catMatch(r.cat,SA.cat)&&(!SA.stat||r.status===SA.stat)&&(!SA.flag||(SA.flag==="any"?r.flags.length:r.flags.includes(SA.flag)))&&(!q||r.name.toLowerCase().includes(q)));
+  const key={abs:(a,b)=>Math.abs(b.chg)-Math.abs(a.chg),gain:(a,b)=>b.chg-a.chg,loss:(a,b)=>a.chg-b.chg,sales:(a,b)=>b.cur-a.cur,cover:(a,b)=>(a.cover==null?1e9:a.cover)-(b.cover==null?1e9:b.cover),roas:(a,b)=>(a.roas==null?1e9:a.roas)-(b.roas==null?1e9:b.roas),name:(a,b)=>a.name.localeCompare(b.name)}[SA.sort]||(()=>0);
+  if(typeof SA.k==="string"&&SA.k){const k=SA.k,d=SA.d;rows.sort((a,b)=>{const x=a[k],y=b[k];if(x==null)return 1;if(y==null)return-1;return(typeof x==="string"?x.localeCompare(y):x-y)*d})}else rows.sort(key);
+  return{A,rows};
+}
+function drawSa(){
+  fillCatSelect($("saCat"),SA.cat);$("saQ").value=SA.q;$("saStat").value=SA.stat;$("saFlag").value=SA.flag;$("saSort").value=SA.k?"":SA.sort;
+  const{A,rows}=saRows();
+  $("saNote").textContent=`${rows.length} SKUs. Current period ${fd(A.cS)} to ${fd(A.end)} against ${fd(A.pS)} to ${fd(A.pE)}. Sales are GMV. ROAS is attributed sales over ad spend. Days of cover is the latest stock snapshot over the current daily run rate (DRR), across all locations. Click a heading to sort.`;
+  const cols=[["name","SKU",1],["cat","Category",1],["cur","Current sales"],["prev","Previous sales"],["chg","Change"],["g","Growth"],["cu","Units now"],["pu","Units before"],["share","Share"],["spend","Ad spend"],["adSales","Attributed"],["roas","ROAS"],["stock","Stock"],["drr","DRR"],["cover","Days of cover"],["status","Status",1],["flags","Flags",1],["cause","Likely cause",1]];
+  $("saTable").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" style="cursor:pointer">${k[1]}${SA.k===k[0]?(SA.d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</span></td><td>${inr(r.cur)}</td><td>${inr(r.prev)}</td><td>${sgm(r.chg)}</td><td>${gHtml(r)}</td><td>${num(r.cu)}</td><td>${num(r.pu)}</td><td>${r.share.toFixed(1)}%</td><td>${A.hasSkuAds?inr(r.spend):"n/a"}</td><td>${A.hasSkuAds?inr(r.adSales):"n/a"}</td><td>${r.roas==null?"n/a":`<span class="${r.roas>=r.tgt?"pos":"neg"}">${r.roas.toFixed(2)}x</span>`}</td><td>${r.stock==null?"n/a":num(r.stock)}</td><td>${(Math.round(r.drr*10)/10).toLocaleString("en-IN")}</td><td>${covTxt(r)}</td><td class="l">${sChip(r.status)}</td><td class="l n">${flagsHtml(r.flags)}</td><td class="l n">${esc(r.cause||"")}</td></tr>`).join(""):'<tr><td class="n" colspan="18">No SKUs match these filters.</td></tr>'}</tbody></table>`;
+  $("saTable").querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k==="flags")return;SA.d=SA.k===k?-SA.d:(k==="name"||k==="cat"||k==="status"||k==="cause"?1:-1);SA.k=k;drawSa()});
+  window.__saCsv=()=>{const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+    return"\ufeff"+["SKU ID,SKU,Category,Current sales,Previous sales,Change,Growth %,Units now,Units before,Share %,Ad spend,Attributed sales,ROAS,Stock,DRR,Days of cover,Status,Flags,Likely cause",...rows.map(r=>[q(r.id),q(r.name),q(r.cat),r.cur.toFixed(2),r.prev.toFixed(2),r.chg.toFixed(2),r.isNew?"new":r.g==null?"":r.g.toFixed(1),r.cu,r.pu,r.share.toFixed(1),r.spend.toFixed(2),r.adSales.toFixed(2),r.roas==null?"":r.roas.toFixed(2),r.stock==null?"":r.stock,r.drr.toFixed(2),r.cover==null?"":r.cover.toFixed(1),q(r.status),q(r.flags.join("; ")),q(r.cause)].join(","))].join("\n")};
+}
+
+/* ---------- uploads (ads and inventory) ---------- */
+async function uploadGrowth(kind,file){
+  const msg=$(kind==="ads"?"adsMsg":"invMsg");msg.style.color="";msg.textContent="Uploading "+file.name+"...";
+  const url=kind==="ads"?"/api/ads/upload?from="+encodeURIComponent($("adsFrom").value||"")+"&to="+encodeURIComponent($("adsTo").value||""):"/api/inventory/upload?date="+encodeURIComponent($("invDate").value||"");
+  try{
+    const r=await fetch(url,{method:"POST",body:await file.arrayBuffer()}),j=await r.json();
+    if(!j.ok)throw new Error(j.error);
+    await loadGrowth();draw();
+    const m2=$(kind==="ads"?"adsMsg":"invMsg");
+    m2.innerHTML=`Added ${num(j.rows)} rows for ${j.dates.length} date${j.dates.length>1?"s":""} (${j.dates.slice(0,4).map(fd).join(", ")}${j.dates.length>4?"...":""}) ${j.level==="campaign"?"":`covering ${j.skus} SKU${j.skus>1?"s":""}. `}${j.ignored?j.ignored+" row"+(j.ignored>1?"s":"")+" ignored for an unreadable date. ":""}${j.level==="campaign"?`This report has campaign totals only: each of the ${j.campaigns} campaigns was spread evenly over its ${j.spread_days||"reported"} days. It has no SKU IDs, so ROAS by SKU needs a SKU-level report.`:j.unmatched_count?`<b style="color:var(--bad)">${j.unmatched_count} SKU ID${j.unmatched_count>1?"s":""} do not match your sales SKUs (for example ${j.unmatched.slice(0,3).map(esc).join(", ")}). Make sure the file uses Zepto SKU IDs; unmatched rows are kept but not shown against any SKU.</b>`:'<span style="color:var(--good)">Every SKU ID matches.</span>'}`;
+  }catch(e){msg.style.color="var(--bad)";msg.textContent="Could not upload: "+e.message}
+}
+
+/* ---------- Ads tab ---------- */
+function drawAds(){
+  const A=analyze(),c=C(),cs=A.camps,rows=adsRows();
+  const spend=cs.reduce((a,x)=>a+x.cs,0),attr=cs.reduce((a,x)=>a+x.ca,0),imp=cs.reduce((a,x)=>a+x.imp,0),clk=cs.reduce((a,x)=>a+x.clk,0),ord=cs.reduce((a,x)=>a+x.ord,0),active=cs.filter(x=>x.status==="ACTIVE").length;
+  $("adsKpis").innerHTML=kpi("Ad spend",rows.length?inr(spend):"n/a",`${fd(A.cS)} to ${fd(A.end)}${A.pSp>0?` · ${pc(chg(spend,A.pSp))} vs previous`:""}`)+
+    kpi("Attributed sales",rows.length?inr(attr):"n/a",A.pAs>0?`${pc(chg(attr,A.pAs))} vs previous`:"")+
+    kpi("ROAS",spend>0?(attr/spend).toFixed(2)+"x":"n/a","attributed sales over spend",spend>0?(attr/spend>=CT.roas?"var(--good)":"var(--bad)"):"")+
+    kpi("TACoS",A.totCur>0&&spend>0?(spend/A.totCur*100).toFixed(1)+"%":"n/a","ad spend as a share of total sales")+
+    (ord>0||clk>0?kpi("Orders",num(ord),`${clk>0?(ord/clk*100).toFixed(1)+"% of clicks":""}${spend>0&&ord>0?" · "+inr(spend/ord)+" per order":""}`)+kpi("Clicks",num(clk),`${imp>0?"CTR "+(clk/imp*100).toFixed(2)+"%":""}${clk>0?" · CPC "+inr(spend/clk):""}`)+kpi("Impressions",num(imp),`${cs.length} campaign${cs.length===1?"":"s"}${active?` · ${active} active`:""}`):kpi("Advertised",`${cs.length} campaigns`,""));
+  if(!rows.length){["adsSku","adsCamp"].forEach(i=>$(i).innerHTML='<div class="note">No advertising data yet. Upload an ads file above.</div>');$("adsRoasNote").textContent="";$("adsDailyNote").textContent="";mk("adsRoas",{type:"bar",data:{labels:[],datasets:[]}});mk("adsDaily",{type:"line",data:{labels:[],datasets:[]}});return}
+  const byCamp=!A.hasSkuAds&&cs.length>0;
+  const ro=byCamp?cs.filter(x=>x.cs>0).sort((a,b)=>b.cs-a.cs).slice(0,20).map(x=>({name:x.n,roas:x.ca/x.cs,tgt:CT.roas})):A.rows.filter(r=>r.spend>0).sort((a,b)=>b.spend-a.spend).slice(0,20);
+  $("adsRoasTitle").textContent=byCamp?"ROAS by campaign":"ROAS by SKU";
+  $("adsRoasNote").textContent=byCamp?`${ro.length} campaigns with spend in the current period. The marker is the ${CT.roas}x default target. This report has no SKU IDs.`:`The ${ro.length} SKUs with the most spend in the current period. The marker is each SKU's target.`;
+  mk("adsRoas",{type:"bar",data:{labels:ro.map(r=>short(r.name)),datasets:[{label:"ROAS",data:ro.map(r=>r.roas),backgroundColor:ro.map(r=>r.roas>=r.tgt?css("--good"):css("--bad")),borderRadius:3},{type:"line",label:"Target",data:ro.map(r=>r.tgt),showLine:false,pointStyle:"rectRot",pointRadius:6,borderColor:css("--fg"),backgroundColor:css("--fg")}]},options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+x.raw.toFixed(2)+"x"}}},scales:{x:{grid:{display:false},ticks:{maxRotation:50,autoSkip:false,font:{size:10}}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true,ticks:{callback:v=>v+"x"}}}}});
+  const dts=[...new Set(rows.map(x=>x[0]))].sort(),dS=dts.map(d=>rows.filter(x=>x[0]===d).reduce((a,x)=>a+x[3],0)),dA=dts.map(d=>rows.filter(x=>x[0]===d).reduce((a,x)=>a+x[4],0));
+  $("adsDailyNote").textContent=byCamp?"Totals only: each campaign report is spread evenly over the days it covers, so day-to-day swings are not real. Attributed sales are credited by the platform, not proven extra sales.":"Attributed sales are what the platform credits to ads, not proven extra sales.";
+  mk("adsDaily",{type:"bar",data:{labels:dts.map(fd),datasets:[{label:"Ad spend",data:dS,backgroundColor:c[0],borderRadius:3,yAxisID:"y"},{type:"line",label:"Attributed sales",data:dA,borderColor:c[2],backgroundColor:c[2],borderWidth:2.5,pointRadius:2,tension:.25,yAxisID:"y2"}]},options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+inr(x.raw)}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>inr(v)}},y2:{position:"right",grid:{display:false},border:{display:false},ticks:{callback:v=>inr(v)}}}}});
+  const sk=A.rows.filter(r=>r.spend>0||r.adSales>0).sort((a,b)=>b.spend-a.spend),totS=sk.reduce((a,r)=>a+r.spend,0);
+  $("adsSku").innerHTML=A.hasSkuAds?`<table><thead><tr><th class="l">SKU</th><th>Spend</th><th>Share of spend</th><th>Attributed sales</th><th>ROAS</th><th>Target</th><th>Sales (GMV)</th><th class="l">Flag</th></tr></thead><tbody>${sk.map(r=>`<tr><td class="n">${esc(r.name)}</td><td>${inr(r.spend)}</td><td>${totS?(r.spend/totS*100).toFixed(1):0}%</td><td>${inr(r.adSales)}</td><td>${r.roas==null?"n/a":`<span class="${r.roas>=r.tgt?"pos":"neg"}">${r.roas.toFixed(2)}x</span>`}</td><td>${r.tgt}x</td><td>${inr(r.cur)}</td><td class="l n">${flagsHtml(r.flags.filter(f=>/Ad|ROAS/.test(f)))}</td></tr>`).join("")}</tbody></table>`:'<div class="note">The ad data loaded so far is campaign-level and has no SKU IDs, so ROAS by SKU is not available. Zepto\'s product-level ad report, with a SKU or product ID column, would fill this in.</div>';
+  const cl=[...cs].sort((a,b)=>b.cs-a.cs);
+  $("adsCamp").innerHTML=cl.length?`<table><thead><tr><th class="l">Campaign</th><th class="l">Status</th><th>Spend</th><th>Share</th><th>Attributed sales</th><th>ROAS</th><th>Orders</th><th>Cost per order</th><th>Clicks</th><th>CPC</th><th>Impressions</th><th>CTR</th><th>Order rate</th><th>Spend vs previous</th></tr></thead><tbody>${cl.map(o=>`<tr><td class="n">${esc(o.n)}</td><td class="l">${o.status?`<span class="chip ${o.status==="ACTIVE"?"rise":"flat"}">${esc(o.status.charAt(0)+o.status.slice(1).toLowerCase())}</span>`:""}</td><td>${inr(o.cs)}</td><td>${spend?(o.cs/spend*100).toFixed(1):0}%</td><td>${inr(o.ca)}</td><td>${o.cs>0?`<span class="${o.ca/o.cs>=CT.roas?"pos":"neg"}">${(o.ca/o.cs).toFixed(2)}x</span>`:"n/a"}</td><td>${num(o.ord)}</td><td>${o.ord>0?inr(o.cs/o.ord):"n/a"}</td><td>${num(o.clk)}</td><td>${o.clk>0?inr(o.cs/o.clk):"n/a"}</td><td>${num(o.imp)}</td><td>${o.imp>0?(o.clk/o.imp*100).toFixed(2)+"%":"n/a"}</td><td>${o.clk>0?(o.ord/o.clk*100).toFixed(1)+"%":"n/a"}</td><td>${o.ps>0?pc(chg(o.cs,o.ps)):"n/a"}</td></tr>`).join("")}</tbody></table>`:'<div class="note">No campaign rows in this period.</div>';
+}
+
+/* ---------- Inventory tab ---------- */
+let IV={q:"",cat:"",stat:"",sku:""};
+function stockStatus(r){
+  if(r.stock==null)return r.cur>0||r.prev>0?"Not in snapshot":"";
+  if(r.stock===0)return(r.cur>0||r.prev>0)?"Out of stock":"No sales";
+  if(r.drr<=0)return"No sales";
+  return r.cover<CT.cover?"Low stock":r.cover>60?"Overstock":"OK";
+}
+const STK_CLS={"Not in snapshot":"flat","Out of stock":"slip","Low stock":"slip","OK":"rise","Overstock":"neww","No sales":"flat"};
+function drawInv(){
+  const A=analyze(),c=C();
+  if(!$("invDate").value)$("invDate").value=new Date().toISOString().slice(0,10);
+  fillCatSelect($("invCat"),IV.cat);$("invQ").value=IV.q;$("invStat").value=IV.stat;
+  if(!A.haveInv){$("invKpis").innerHTML="";["invTable","invLoc","invSkuLoc"].forEach(i=>$(i).innerHTML='<div class="note">No inventory snapshot yet. Upload one above.</div>');$("invCoverNote").textContent="";$("invSkuNote").textContent="";mk("invCoverC",{type:"bar",data:{labels:[],datasets:[]}});mk("invHistC",{type:"line",data:{labels:[],datasets:[]}});return}
+  const rows=A.rows.map(r=>({...r,ss:stockStatus(r)})),withStock=rows.filter(r=>r.stock>0),latest=GROW.invDates[GROW.invDates.length-1];
+  const cnt=s=>rows.filter(r=>r.ss===s).length;
+  $("invKpis").innerHTML=kpi("Snapshot",fd(latest),`${GROW.invDates.length} snapshot${GROW.invDates.length>1?"s":""} kept${cnt("Not in snapshot")?` · ${cnt("Not in snapshot")} selling SKUs missing`:""}`)+kpi("Sellable units",num(withStock.reduce((a,r)=>a+r.stock,0)),`${withStock.length} SKUs in stock · ${num(rows.reduce((a,r)=>a+r.inbound,0))} inbound`)+kpi("Out of stock (selling)",String(cnt("Out of stock")),"sold in the last two periods",cnt("Out of stock")?"var(--bad)":"")+kpi("Low stock",String(cnt("Low stock")),`under ${CT.cover} days of cover`,cnt("Low stock")?"var(--bad)":"")+kpi("Overstock",String(cnt("Overstock")),"more than 60 days of cover");
+  const lo=rows.filter(r=>r.stock!=null&&r.drr>0).sort((a,b)=>a.cover-b.cover).slice(0,20);
+  $("invCoverNote").textContent=`The ${lo.length} selling SKUs with the least cover, from the ${fd(latest)} snapshot and the daily run rate of ${fd(A.cS)} to ${fd(A.end)}. Red is under ${CT.cover} days. This is stock across all locations, so one location can still be empty.`;
+  mk("invCoverC",{type:"bar",data:{labels:lo.map(r=>short(r.name)),datasets:[{label:"Days of cover",data:lo.map(r=>r.cover),backgroundColor:lo.map(r=>r.cover<CT.cover?css("--bad"):css("--good")),borderRadius:3}]},options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>(Math.round(x.raw*10)/10)+" days · "+lo[x.dataIndex].stock+" units at "+(Math.round(lo[x.dataIndex].drr*10)/10)+"/day"}}},scales:{x:{grid:{display:false},ticks:{maxRotation:50,autoSkip:false,font:{size:10}}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
+  const q=IV.q.trim().toLowerCase(),shown=rows.filter(r=>(r.stock>0||r.ss==="Out of stock"||r.ss==="Not in snapshot")&&catMatch(r.cat,IV.cat)&&(!IV.stat||r.ss===IV.stat)&&(!q||r.name.toLowerCase().includes(q))).sort((a,b)=>(a.cover==null?1e9:a.cover)-(b.cover==null?1e9:b.cover));
+  $("invTable").innerHTML=`<table><thead><tr><th class="l">SKU</th><th class="l">Category</th><th>Sellable stock</th><th>Inbound</th><th>DRR</th><th>Days of cover</th><th>Sales share</th><th class="l">Stock status</th></tr></thead><tbody>${shown.length?shown.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</span></td><td>${num(r.stock)}</td><td>${num(r.inbound)}</td><td>${(Math.round(r.drr*10)/10).toLocaleString("en-IN")}</td><td>${covTxt(r)}</td><td>${r.share.toFixed(1)}%</td><td class="l"><span class="chip ${STK_CLS[r.ss]||"flat"}">${r.ss}</span></td></tr>`).join(""):'<tr><td class="n" colspan="8">No SKUs match.</td></tr>'}</tbody></table>`;
+  const byL={};GROW.invLatest.forEach(([sku,loc,st,ib])=>{const o=byL[loc]??={loc,st:0,ib:0,k:0};o.st+=st;o.ib+=ib;if(st>0)o.k++});
+  $("invLoc").innerHTML=`<table><thead><tr><th class="l">Location</th><th>Sellable stock</th><th>SKUs in stock</th><th>Inbound</th></tr></thead><tbody>${Object.values(byL).sort((a,b)=>b.st-a.st).map(o=>`<tr><td class="l">${esc(o.loc)}</td><td>${num(o.st)}</td><td>${o.k}</td><td>${num(o.ib)}</td></tr>`).join("")}</tbody></table>`;
+  // one SKU over time
+  const have=[...new Set(GROW.invLatest.map(x=>x[0]).concat(Object.keys(GROW.invHist)))].map(id=>RAW.skus.find(s=>s.id===id)).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));
+  $("invSku").innerHTML=have.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+  if(!have.some(s=>s.id===IV.sku))IV.sku=(shown[0]&&have.some(s=>s.id===shown[0].id)?shown[0].id:(have[0]||{}).id)||"";
+  $("invSku").value=IV.sku;
+  const h=GROW.invHist[IV.sku]||[];
+  $("invSkuNote").textContent=GROW.invDates.length>1?"Total sellable stock across locations at each snapshot. A drop to zero marks a stockout.":"Only one snapshot so far. Upload a snapshot each day to see the history.";
+  mk("invHistC",{type:"line",data:{labels:GROW.invDates.map(fd),datasets:[{label:"Sellable stock",data:h,borderColor:c[1],backgroundColor:c[1],borderWidth:2.5,pointRadius:4,tension:.2}]},options:{plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
+  const sl=GROW.invLatest.filter(x=>x[0]===IV.sku);
+  $("invSkuLoc").innerHTML=sl.length?`<table><thead><tr><th class="l">Location</th><th>Sellable stock</th><th>Inbound</th></tr></thead><tbody>${sl.sort((a,b)=>b[2]-a[2]).map(x=>`<tr><td class="l">${esc(x[1])}</td><td>${num(x[2])}</td><td>${num(x[3])}</td></tr>`).join("")}</tbody></table>`:'<div class="note">No stock rows for this SKU in the latest snapshot.</div>';
+}
+
+/* ---------- Action tracker ---------- */
+const mondayOf=s=>{const d=new Date(s+"T00:00:00"),k=(d.getDay()+6)%7;return addDays(s,-k)};
+function fillActForm(a){
+  $("afIssue").innerHTML=Object.keys(ISSUES).map(k=>`<option>${esc(k)}</option>`).join("");
+  $("afSkuList").innerHTML=RAW.skus.map(s=>`<option value="${esc(s.name)}">`).join("");
+  const sku=a.sku?RAW.skus.find(s=>s.id===a.sku):null;
+  $("afWeek").value=a.week_start||mondayOf(CT.end||RAW.days[RAW.days.length-1]);
+  $("afSku").value=sku?sku.name:(a.product_name||a.pname||"");
+  $("afIssue").value=a.issue_type||a.issue||"Other";
+  $("afCause").value=a.root_cause||a.cause||"";
+  $("afAction").value=a.proposed_action||a.action||ISSUES[$("afIssue").value]||"";
+  $("afExp").value=a.expected_impact||a.exp||"";$("afOwner").value=a.owner||"";$("afDue").value=a.due_date||"";
+  $("afStatus").value=a.status||"Open";$("afAct").value=a.actual_impact||"";$("afLearn").value=a.learning||"";$("afMsg").textContent="";
+}
+function drawAct(){
+  const acts=GROW.actions,today=new Date().toISOString().slice(0,10);
+  const open=acts.filter(a=>a.status!=="Completed"),od=open.filter(a=>a.due_date&&a.due_date<today);
+  $("actKpis").innerHTML=kpi("Open actions",String(open.length),`${acts.filter(a=>a.status==="In Progress").length} in progress · ${acts.filter(a=>a.status==="Blocked").length} blocked`)+kpi("Overdue",String(od.length),"past their due date",od.length?"var(--bad)":"")+kpi("Expected impact, open",inr(open.reduce((a,x)=>a+(+x.expected_impact||0),0)),"sales, if all land")+kpi("Actual impact, completed",inr(acts.filter(a=>a.status==="Completed").reduce((a,x)=>a+(+x.actual_impact||0),0)),`${acts.filter(a=>a.status==="Completed").length} completed`);
+  if(ACTDRAFT){fillActForm(ACTDRAFT);$("actFormTitle").textContent="Add action";$("actForm").hidden=false;ACTDRAFT=null;ACTEDIT=null}
+  $("actStatusF").value=ACTF.status;$("actQ").value=ACTF.q;
+  const q=ACTF.q.trim().toLowerCase();
+  const rows=acts.filter(a=>(ACTF.status==="all"||(ACTF.status==="active"?a.status!=="Completed":a.status===ACTF.status))&&(!q||[a.product_name,a.owner,a.issue_type,a.root_cause,a.proposed_action].join(" ").toLowerCase().includes(q))).sort((a,b)=>(+b.expected_impact||0)-(+a.expected_impact||0));
+  $("actTable").innerHTML=rows.length?`<table><thead><tr><th class="l">Week</th><th class="l">SKU</th><th class="l">Issue</th><th class="l">Root cause</th><th class="l">Proposed action</th><th>Expected</th><th class="l">Owner</th><th class="l">Due</th><th class="l">Status</th><th>Actual</th><th class="l">Learning</th><th></th></tr></thead><tbody>${rows.map(a=>`<tr class="${a.status!=="Completed"&&a.due_date&&a.due_date<today?"od":""}"><td class="l">${fd(a.week_start)}</td><td class="n">${esc(a.product_name||"All")}</td><td class="l n">${esc(a.issue_type)}</td><td class="l n">${esc(a.root_cause)}</td><td class="l n">${esc(a.proposed_action)}</td><td>${(+a.expected_impact)?inr(+a.expected_impact):""}</td><td class="l">${esc(a.owner)}</td><td class="l">${fd(a.due_date)}</td><td class="l"><select class="mapin" data-sid="${esc(a.id)}" aria-label="Status" style="width:128px">${["Open","In Progress","Blocked","Completed"].map(s=>`<option${s===a.status?" selected":""}>${s}</option>`).join("")}</select></td><td>${(+a.actual_impact)?inr(+a.actual_impact):""}</td><td class="l n">${esc(a.learning)}</td><td class="l" style="white-space:nowrap"><button class="btn sm" data-edit="${esc(a.id)}" type="button">Edit</button> <button class="btn sm danger" data-del="${esc(a.id)}" type="button">Delete</button></td></tr>`).join("")}</tbody></table>`:`<div class="note" style="padding:6px 2px">${acts.length?"No actions match this filter.":"No actions yet. Use Add action, or press + Action next to an alert on the Control Tower."}</div>`;
+  $("actTable").querySelectorAll("[data-sid]").forEach(s=>s.onchange=async()=>{const a=acts.find(x=>x.id===s.dataset.sid);await saveAct({...a,status:s.value})});
+  $("actTable").querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{const a=acts.find(x=>x.id===b.dataset.edit);fillActForm(a);ACTEDIT=a.id;$("actFormTitle").textContent="Edit action";$("actForm").hidden=false;$("actForm").scrollIntoView({block:"nearest"})});
+  $("actTable").querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{if(b.dataset.armed){delAct(b.dataset.del)}else{b.dataset.armed="1";b.textContent="Sure?";setTimeout(()=>{b.dataset.armed="";b.textContent="Delete"},3000)}});
+  window.__actCsv=()=>{const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;const cols=["week_start","sku_id","product_name","issue_type","root_cause","proposed_action","expected_impact","owner","due_date","status","actual_impact","learning"];
+    return"\ufeff"+[["Week_Start","SKU_ID","Product_Name","Issue_Type","Root_Cause","Proposed_Action","Expected_Sales_Impact","Owner","Due_Date","Status","Actual_Impact","Learning"].join(","),...rows.map(a=>cols.map(c=>qq(a[c])).join(","))].join("\n")};
+}
+let ACTF={status:"active",q:""};
+async function saveAct(row){
+  const msg=$("actMsg");
+  try{const r=await fetch("/api/actions",{method:"POST",body:JSON.stringify({action:"save",row})}),j=await r.json();if(!j.ok)throw new Error(j.error);await loadGrowth();drawAct();msg.textContent="Saved.";return true}
+  catch(e){msg.textContent="Could not save: "+e.message;return false}
+}
+async function delAct(id){
+  try{const r=await fetch("/api/actions",{method:"POST",body:JSON.stringify({action:"delete",id})}),j=await r.json();if(!j.ok)throw new Error(j.error);await loadGrowth();drawAct();$("actMsg").textContent="Deleted."}
+  catch(e){$("actMsg").textContent="Could not delete: "+e.message}
+}
+async function submitAct(){
+  const msg=$("afMsg");msg.textContent="";
+  const name=$("afSku").value.trim(),sku=RAW.skus.find(s=>s.name===name);
+  if(!$("afAction").value.trim()&&!$("afCause").value.trim()){msg.textContent="Add a proposed action or a root cause.";return}
+  const row={id:ACTEDIT||"",week_start:$("afWeek").value,sku_id:sku?sku.id:"",product_name:sku?sku.name:name,issue_type:$("afIssue").value,root_cause:$("afCause").value,proposed_action:$("afAction").value,expected_impact:$("afExp").value,owner:$("afOwner").value,due_date:$("afDue").value,status:$("afStatus").value,actual_impact:$("afAct").value,learning:$("afLearn").value};
+  if(await saveAct(row)){$("actForm").hidden=true;ACTEDIT=null}
+}
+
+/* ---------- sale ---------- */
+const opts=sel=>days.map((_,i)=>`<option value="${i}"${i===sel?" selected":""}>${lbl(i)}</option>`).join("");
+function drawSale(){
+  try{localStorage.setItem("zsale2",JSON.stringify({s:days[S],e:days[E]}))}catch(e){}
+  const c=C(),nS=E-S+1,base=[];
+  for(let i=0;i<T;i++)if(i<S||i>E)base.push(dayV[i]);
+  const baseline=base.length?base.reduce((a,b)=>a+b,0)/base.length:0;
+  const saleV=sum(dayV,S,E),saleQ=sum(dayQ,S,E),avg=saleV/nS,lift=chg(avg,baseline);
+  $("selS").innerHTML=opts(S);$("selE").innerHTML=opts(E);
+  $("selS").onchange=e=>{S=+e.target.value;if(E<S)E=S;draw()};
+  $("selE").onchange=e=>{E=+e.target.value;if(S>E)S=E;draw()};
+  $("saleSub").textContent=` · ${nS} day${nS>1?"s":""} · baseline is the other ${base.length} days`;
+  $("notice").innerHTML=`<b>Set your sale dates.</b> The export has no sale flag, so pick the first and last day above. Figures follow the view chosen at the top: Qty, LP, SP or GMV.`;
+  $("saleKpis").innerHTML=kpi("Sale days vs baseline",pc(lift),`${fv(avg)} per day vs ${fv(baseline)}`,lift>=0?"var(--accent)":"var(--bad)")+kpi("Sale value",fv(saleV),`${nS} day${nS>1?"s":""}`)+kpi("Units sold",num(saleQ),`${num(saleQ/nS)} per day`)+kpi("Baseline per day",fv(baseline),`average of the other ${base.length} days`);
+  $("dailyNote").textContent=`Dashed line is the baseline average, ${fv(baseline)}. Sale window ${lbl(S)}${S!==E?" to "+lbl(E):""} is highlighted.`;
+  mk("cSaleDaily",{type:"bar",data:{labels:days.map((_,i)=>lbl(i)),datasets:[
+    {data:dayV,backgroundColor:dayV.map((_,i)=>i>=S&&i<=E?c[0]:css("--pre")),borderRadius:3,order:2},
+    {type:"line",data:dayV.map(()=>baseline),borderColor:css("--muted"),borderDash:[4,4],pointRadius:0,borderWidth:1.5,order:1}]},
+    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>x.datasetIndex?"Baseline "+fv(x.raw):fv(x.raw)+" · "+num(dayQ[x.dataIndex])+" units"}}},scales:{x:xPlain(),y:yMoney()}}});
+  const pl=[],act=[],pace=[];let run=0;
+  for(let i=S;i<=E;i++){run+=dayV[i];pl.push(lbl(i));act.push(run);pace.push(baseline*(i-S+1))}
+  mk("cPace",{type:"line",data:{labels:pl,datasets:[
+    {label:"Actual",data:act,borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:4,tension:.25},
+    {label:"Baseline pace",data:pace,borderColor:css("--muted"),borderDash:[5,4],borderWidth:2,pointRadius:0,tension:.25}]},
+    options:{plugins:{legend:legendOn(),tooltip:tipMoney},scales:{x:{grid:{display:false}},y:yMoney({beginAtZero:true})}}});
+  const cs=DATA.cities.map(ci=>({city:ci.city,v:sum(ci.v,S,E),q:sum(ci.q,S,E)})).sort((a,b)=>b.v-a.v).slice(0,10);
+  mk("cSaleCity",{type:"bar",data:{labels:cs.map(x=>x.city),datasets:[{data:cs.map(x=>x.v),backgroundColor:c[0],borderRadius:4}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>fv(x.raw)+" · "+num(cs[x.dataIndex].q)+" units"}}},scales:{x:yMoney(),y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:12}}}}}});
+  const rows=DATA.skus.map(s=>({s,name:s.name,cat:s.cat,v:sum(s.v,S,E),q:sum(s.q,S,E)})).filter(r=>r.v>0).sort((a,b)=>b.v-a.v).slice(0,10);
+  $("saleSkus").innerHTML=rows.map((r,i)=>skuRow(i+1,r,fv(r.v),(BASIS==="qty"?"":num(r.q)+" units · ")+priceTxt(r.s),r.v/rows[0].v*100,"var(--accent)","")).join("");
+}
+
+/* ---------- wiring ---------- */
+async function load(){
+  const r=await fetch("/api/data");
+  if(!r.ok)throw new Error("Server returned "+r.status);
+  setData(await r.json());await loadGrowth();draw();
+}
+async function loadGrowth(){
+  try{const r=await fetch("/api/growth");if(r.ok)GROW=await r.json()}catch(e){}
+}
+async function upload(files){
+  const msg=$("upmsg");msg.className="upmsg";const done=[];
+  for(const f of files){
+    msg.textContent="Uploading "+f.name+"...";
+    try{
+      const r=await fetch("/api/upload",{method:"POST",body:await f.text()});
+      const j=await r.json();if(!j.ok)throw new Error(j.error);done.push(...j.dates);
+    }catch(e){msg.className="upmsg err";msg.textContent=f.name+": "+e.message;return}
+  }
+  await load();
+  const u=[...new Set(done)];msg.textContent="Added "+u.length+" day"+(u.length>1?"s":"")+": "+u.join(", ");
+}
+$("file").onchange=e=>{if(e.target.files.length)upload([...e.target.files]);e.target.value=""};
+addEventListener("dragover",e=>{e.preventDefault();document.body.classList.add("drag")});
+addEventListener("dragleave",e=>{if(!e.relatedTarget)document.body.classList.remove("drag")});
+addEventListener("drop",e=>{e.preventDefault();document.body.classList.remove("drag");const fs=[...e.dataTransfer.files].filter(f=>/\.csv$/i.test(f.name));if(fs.length)upload(fs)});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.tab));
+const dateChanged=()=>{const f=$("dFrom").value,t2=$("dTo").value;if(f&&t2)setRange({mode:"custom",from:f,to:t2})};
+$("dFrom").onchange=dateChanged;$("dTo").onchange=dateChanged;
+try{const b=localStorage.getItem("zbasis");if(["lp","sp","gmv"].includes(b))BASIS=b}catch(e){}
+document.querySelectorAll(".basis button").forEach(b=>b.onclick=()=>{BASIS=b.dataset.b;try{localStorage.setItem("zbasis",BASIS)}catch(e){}if(DATA){applyBasis();draw()}});
+$("mapFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)mapUpload(f)};
+$("selCatSort").onchange=e=>{CATSORT=e.target.value;draw()};
+$("selCatDrill").onchange=e=>{CATDRILL=e.target.value;draw()};
+$("dlCat").onclick=()=>{if(!window.__catCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__catCsv()],{type:"text/csv"}));a.download=`Category_growth_${FROM}_to_${TO}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+["paFrom","paTo","pbFrom","pbTo"].forEach(id=>{$(id).onchange=()=>setPeriods([$("paFrom").value||PA[0],$("paTo").value||PA[1]],[$("pbFrom").value||PB[0],$("pbTo").value||PB[1]],0)});
+document.querySelectorAll("#cmpPresets button,#catPresets button").forEach(b=>b.onclick=()=>{const p=presetPeriods(+b.dataset.k);setPeriods(p.a,p.b,+b.dataset.k)});
+$("tQ").oninput=e=>{TQ=e.target.value;drawAllTable()};
+$("tCat").onchange=e=>{TCAT=e.target.value;drawAllTable()};
+$("tStat").onchange=e=>{TSTAT=e.target.value;drawAllTable()};
+$("tSort").onchange=e=>{SORT={...TSORTS[e.target.value]};drawAllTable()};
+$("dlSkus").onclick=()=>{if(!window.__skuCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__skuCsv()],{type:"text/csv"}));a.download=`SKU_growth_${PA[0]}_${PA[1]}_vs_${PB[0]}_${PB[1]}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+["caFrom","caTo","cbFrom","cbTo"].forEach(id=>{$(id).onchange=()=>setPeriods([$("caFrom").value||PA[0],$("caTo").value||PA[1]],[$("cbFrom").value||PB[0],$("cbTo").value||PB[1]],0)});
+$("trQ").oninput=trSugg;$("trQ").onfocus=trSugg;
+$("trQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const b=$("trSugg").querySelector("button");if(b)b.click()}else if(e.key==="Escape"){$("trSugg").hidden=true}};
+document.addEventListener("click",e=>{if(!e.target.closest(".picker"))$("trSugg").hidden=true});
+document.querySelectorAll("#t-trend [data-q]").forEach(b=>b.onclick=()=>{
+  const q=b.dataset.q;TR=q==="sku5"?trTop("sku",5):q==="cat5"?trTop("cat",5):q==="plant"?["grp:plant","grp:nonplant"]:[];
+  TRFIRST=false;trSave();drawTrend();
+});
+$("trMet").onchange=e=>{TRMET=e.target.value;trSave();drawTrend()};
+$("trSm").onchange=e=>{TRSM=+e.target.value;trSave();drawTrend()};
+$("trScale").onchange=e=>{TRSCALE=e.target.value;trSave();drawTrend()};
+$("selMap").onchange=e=>{MAPVIEW=e.target.value;draw()};
+$("mapSave").onclick=saveMap;
+// ---- growth control tower
+const ctChange=()=>{CT.end=$("ctEnd").value||CT.end;CT.n=+$("ctN").value;CT.thr=+$("ctThr").value||10;CT.cover=+$("ctCover").value||7;CT.roas=+$("ctRoas").value||3;ctSave();draw()};
+["ctEnd","ctN","ctThr","ctCover","ctRoas"].forEach(id=>$(id).onchange=ctChange);
+$("wrBuild").onclick=()=>{const txt=weeklyReview();$("wrOut").textContent=txt;$("wrOut").hidden=false;$("wrCopy").hidden=false;$("wrDl").hidden=false;$("wrMsg").textContent="Built from the numbers on this page. Read it through before sharing."};
+$("wrCopy").onclick=async()=>{const txt=$("wrOut").textContent;try{await navigator.clipboard.writeText(txt);$("wrMsg").textContent="Copied."}catch(e){const r=document.createRange();r.selectNodeContents($("wrOut"));const s=getSelection();s.removeAllRanges();s.addRange(r);$("wrMsg").textContent="Selected. Press Ctrl+C to copy."}};
+$("wrDl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+$("wrOut").textContent],{type:"text/plain"}));a.download=`Ugaoo_Zepto_Weekly_Review_${CT.end}.txt`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$("saQ").oninput=e=>{SA.q=e.target.value;drawSa()};
+$("saCat").onchange=e=>{SA.cat=e.target.value;drawSa()};
+$("saStat").onchange=e=>{SA.stat=e.target.value;drawSa()};
+$("saFlag").onchange=e=>{SA.flag=e.target.value;drawSa()};
+$("saSort").onchange=e=>{SA.sort=e.target.value;SA.k=null;drawSa()};
+$("saDl").onclick=()=>{if(!window.__saCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__saCsv()],{type:"text/csv"}));a.download=`SKU_analysis_${CT.end}_${CT.n}d.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$("adsFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("ads",f)};
+$("invFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("inv",f)};
+$("invQ").oninput=e=>{IV.q=e.target.value;drawInv()};
+$("invCat").onchange=e=>{IV.cat=e.target.value;drawInv()};
+$("invStat").onchange=e=>{IV.stat=e.target.value;drawInv()};
+$("invSku").onchange=e=>{IV.sku=e.target.value;drawInv()};
+$("actNew").onclick=()=>{if($("actForm").hidden||ACTEDIT){fillActForm({});ACTEDIT=null;$("actFormTitle").textContent="Add action";$("actForm").hidden=false}else $("actForm").hidden=true};
+$("afCancel").onclick=()=>{$("actForm").hidden=true;ACTEDIT=null};
+$("afSave").onclick=submitAct;
+$("afIssue").onchange=()=>{if(!$("afAction").value.trim()||Object.values(ISSUES).includes($("afAction").value))$("afAction").value=ISSUES[$("afIssue").value]||""};
+$("actStatusF").onchange=e=>{ACTF.status=e.target.value;drawAct()};
+$("actQ").oninput=e=>{ACTF.q=e.target.value;drawAct()};
+$("actDl").onclick=()=>{if(!window.__actCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__actCsv()],{type:"text/csv"}));a.download="Action_tracker.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$("mapAddBtn").onclick=()=>{const p=$("mapAdd");p.hidden=!p.hidden;if(!p.hidden){$("addMsg").textContent="";$("addId").focus()}};
+$("addCancel").onclick=()=>{$("mapAdd").hidden=true;$("addMsg").textContent=""};
+$("addSave").onclick=addSku;
+$("mapTable").onclick=e=>{
+  const b=e.target.closest("button[data-act]");if(!b)return;
+  const a=b.dataset.act;
+  if(a==="delete"){DELCONF=b.dataset.id;drawMap()}
+  else if(a==="delno"){DELCONF=null;drawMap()}
+  else if(a==="delyes"){b.disabled=true;skuAction("delete",b.dataset.id)}
+  else if(a==="restore"){b.disabled=true;skuAction("restore",b.dataset.id)}
+};
+$("selBau").onchange=e=>{BAUOPT=e.target.value;draw()};
+$("selMeas").onchange=e=>{BAUMEAS=e.target.value;draw()};
+$("selBauSort").onchange=e=>{BAUSORT=e.target.value;draw()};
+$("dlBau").onclick=()=>{if(!window.__bauCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__bauCsv()],{type:"text/csv"}));a.download=`BAU_vs_selected_${FROM}_to_${TO}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$("selR").onchange=e=>{R=+e.target.value;draw()};
+$("selR2").onchange=e=>{R=+e.target.value;draw()};
+$("selK").onchange=e=>{K=+e.target.value;draw()};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","cat","trend","bau","sale","sa","ads","inv","act","map"].includes(t))TAB=t}catch(e){}
+document.querySelectorAll(".tab").forEach(e=>e.hidden=e.id!=="t-"+TAB);
+document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===TAB));
+// Pick up changes made elsewhere (another browser, another person) whenever this page comes back into view.
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&RAW)load().catch(()=>{})});
+load().catch(e=>{$("dataStatus").textContent="Could not load data: "+e.message+". Start the dashboard with python serve.py and open the link it prints."});
+</script>

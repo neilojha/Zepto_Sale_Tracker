@@ -1,0 +1,645 @@
+"""Zepto Sale Tracker server.
+
+Run on your computer:   python serve.py            (data in data/*.csv, open http://localhost:8935/)
+Run live:               set MONGODB_URI and DASHBOARD_PASSWORD, and the host sets PORT (data in MongoDB).
+"""
+import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid
+import pandas as pd
+from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+STORE = make_store(ROOT)
+LOCK = threading.Lock()
+HOSTED = bool(os.environ.get("PORT"))                      # a hosting platform sets PORT
+PORT = int(os.environ.get("PORT") or os.environ.get("ZEPTO_PORT") or 8935)  # ZEPTO_PORT is for running a test copy beside the real one
+HOST = os.environ.get("HOST", "0.0.0.0" if HOSTED else "127.0.0.1")
+URL = f"http://localhost:{PORT}/"
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(ROOT, "data")  # DATA_DIR lets a test copy run beside the real one
+KEYFILE = os.path.join(DATA_DIR, "share_password.txt")
+MAX_BODY = 60 * 1024 * 1024                                # largest upload accepted, in bytes
+FAILS, FAIL_LIMIT, FAIL_WINDOW = {}, 10, 300               # 10 wrong passwords per 5 minutes per address
+
+
+def password():
+    """DASHBOARD_PASSWORD when set (live). Otherwise the local share password used for the Cloudflare tunnel."""
+    p = os.environ.get("DASHBOARD_PASSWORD", "").strip()
+    if p:
+        return p
+    os.makedirs(os.path.dirname(KEYFILE), exist_ok=True)
+    if not os.path.exists(KEYFILE):
+        open(KEYFILE, "w").write(secrets.token_urlsafe(9))
+    return open(KEYFILE).read().strip()
+
+
+def _clean_name(x):
+    return re.sub(r"\s*\|.*$", "", str(x)).replace("Ugaoo ", "").strip()
+
+
+def active():
+    """Facts with deleted SKUs removed and manually added (not yet sold) SKUs included."""
+    f, m = STORE.facts(), STORE.master()
+    deleted = set(m.loc[m["deleted"] == 1, "sku_id"])
+    names = f.names[~f.names.index.isin(deleted)]
+    extra = m[(m["deleted"] == 0) & ~m["sku_id"].isin(f.names.index)]
+    if len(extra):
+        names = pd.concat([names, pd.Series(list(extra["name"]), index=list(extra["sku_id"]), dtype=object)])
+    rows = f.rows[~f.rows["SKU ID"].isin(deleted)]
+    return f, m, names, rows, deleted
+
+
+def payload():
+    f, m, names, rows, deleted = active()
+    mi = m.set_index("sku_id")
+    days, n = f.days, len(f.days)
+    di = {d: i for i, d in enumerate(days)}
+    sq = {k: [0] * n for k in names.index}; sv = {k: [0] * n for k in names.index}
+    cq = {c: [0] * n for c in f.cities}; cv = {c: [0] * n for c in f.cities}
+    for dt, sku, city, q, g in zip(rows["dt"], rows["SKU ID"], rows["City"], rows["Quantity"], rows["GMV"]):
+        i = di[pd.Timestamp(dt).strftime("%Y-%m-%d")]
+        if sku in sq:
+            sq[sku][i] += int(q); sv[sku][i] += int(g)
+        if city in cq:
+            cq[city][i] += int(q); cv[city][i] += int(g)
+    skus = []
+    for k in sorted(names.index):
+        lp, sp, cat, troas, utgt = None, None, "Unmapped", None, None
+        if k in mi.index:
+            troas = float(mi.loc[k, "target_roas"]) or None
+            utgt = float(mi.loc[k, "unit_target"]) or None
+            lp = float(mi.loc[k, "lp"]) if mi.loc[k, "lp"] > 0 else None
+            sp = float(mi.loc[k, "sp"]) if mi.loc[k, "sp"] > 0 else None
+            cat = str(mi.loc[k, "category"])
+        skus.append(dict(id=k, name=_clean_name(names[k]), cat=cat, lp=lp, sp=sp, troas=troas, utgt=utgt, q=sq[k], v=sv[k]))
+    cities = [dict(city=c, q=cq[c], v=cv[c]) for c in sorted(f.cities)]
+    hist = {mo: {k: u for k, u in d.items() if k not in deleted} for mo, d in STORE.hist().items()}
+    gone = []
+    for k in sorted(deleted):
+        r = f.rows[f.rows["SKU ID"] == k]
+        nm = f.names[k] if k in f.names.index else (mi.loc[k, "name"] if k in mi.index else k)
+        gone.append(dict(id=k, name=_clean_name(nm), cat=str(mi.loc[k, "category"]) if k in mi.index else "Unmapped", units=int(r["Quantity"].sum()), gmv=float(r["GMV"].sum())))
+    return dict(days=days, skus=skus, cities=cities, hist=hist, deleted=gone)
+
+
+def export_report(kind, f, t):
+    """Sales report for [f, t] (YYYY-MM-DD). kind: 'lines' (CSV, one row per date x SKU x city) or 'xlsx' (several sheets)."""
+    d = active()[3]
+    d = d[(d.dt >= pd.Timestamp(f)) & (d.dt <= pd.Timestamp(t)) & ((d.Quantity > 0) | (d.GMV > 0))].copy()
+    m = STORE.master().set_index("sku_id")
+    d["Category"] = d["SKU ID"].map(m["category"]).fillna("Unmapped")
+    d["LP"] = d["SKU ID"].map(m["lp"]).where(lambda s: s > 0)
+    d["SP"] = d["SKU ID"].map(m["sp"]).where(lambda s: s > 0)
+    d["LP Value"] = d["Quantity"] * d["LP"]
+    d["SP Value"] = d["Quantity"] * d["SP"]
+    d["Avg Price Realized"] = (d["GMV"] / d["Quantity"]).where(d["Quantity"] > 0)
+    d = d.sort_values(["dt", "SKU Name", "City"])
+    d = d.rename(columns={"Quantity": "Qty Sold"})
+    cols = ["Sales Date", "SKU Name", "SKU ID", "Category", "City", "Qty Sold", "GMV", "LP", "SP", "LP Value", "SP Value", "Avg Price Realized"]
+    name = f"Zepto_sales_{f}_to_{t}"
+    if kind == "lines":
+        return d[cols].round(2).to_csv(index=False).encode("utf-8-sig"), name + "_line_items.csv", "text/csv; charset=utf-8"
+    sums = {"Qty Sold": "sum", "GMV": "sum", "LP Value": "sum", "SP Value": "sum"}
+    sku = d.groupby(["SKU ID", "SKU Name", "Category"], as_index=False).agg(**{"Qty Sold": ("Qty Sold", "sum"), "GMV": ("GMV", "sum"), "LP": ("LP", "first"), "SP": ("SP", "first"),
+          "LP Value": ("LP Value", "sum"), "SP Value": ("SP Value", "sum"), "Days With Sales": ("dt", "nunique")}).sort_values("GMV", ascending=False)
+    sku["Avg Price Realized"] = (sku["GMV"] / sku["Qty Sold"]).where(sku["Qty Sold"] > 0)
+    day = d.groupby("Sales Date", as_index=False, sort=False).agg(**{k: (k, v) for k, v in sums.items()})
+    city = d.groupby("City", as_index=False).agg(**{k: (k, v) for k, v in sums.items()}).sort_values("GMV", ascending=False)
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+        for sheet, frame in (("Line items", d[cols]), ("SKU summary", sku), ("Daily", day), ("City summary", city)):
+            frame.round(2).to_excel(xw, sheet_name=sheet, index=False)
+            ws = xw.sheets[sheet]
+            ws.freeze_panes = "A2"
+            for c in ws[1]:
+                c.font = c.font.copy(bold=True)
+            for col in ws.columns:
+                w = max(len(str(c.value)) if c.value is not None else 0 for c in list(col)[:200])
+                ws.column_dimensions[col[0].column_letter].width = min(max(10, w + 2), 48)
+    return buf.getvalue(), name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _price(v):
+    try:
+        v = round(float(v), 2)
+    except (TypeError, ValueError):
+        raise ValueError(f"'{v}' is not a valid price")
+    if v < 0:
+        raise ValueError("Prices cannot be negative")
+    return v
+
+
+def save_master(updates, dry=False):
+    """Apply edits (category / LP / SP) to the price list. dry=True only reports what would change.
+    Blank values mean "leave as is". An unknown SKU ID with a name is added as a new SKU.
+    Every change is logged, and the old list is backed up first."""
+    with LOCK:
+        f, m = STORE.facts(), STORE.master()
+        names = f.names
+        known = set(names.index) | set(m["sku_id"])
+        deleted = set(m.loc[m["deleted"] == 1, "sku_id"])
+        log, skipped, touched = [], [], set()
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        for u in updates:
+            k = str(u.get("sku_id", "")).strip()
+            if not k:
+                continue
+            if k in deleted:                       # restore it first
+                skipped.append(k)
+                continue
+            nm = str(u.get("name", "") or "").strip()
+            if k not in known:
+                if not nm:
+                    skipped.append(k)
+                    continue
+                m.loc[len(m)] = dict(sku_id=k, name=nm, category="Other", lp=0.0, sp=0.0, sp_source="none", deleted=0, target_roas=0.0, unit_target=0.0)
+                known.add(k); touched.add(k)
+                log.append((now, k, nm, "added", "", nm))
+            elif k not in set(m["sku_id"]):
+                m.loc[len(m)] = dict(sku_id=k, name=names[k], category="Other", lp=0.0, sp=0.0, sp_source="none", deleted=0, target_roas=0.0, unit_target=0.0)
+            i = m.index[m["sku_id"] == k][0]
+            cat = str(u.get("category", "") or "").strip()[:40]
+            if cat and cat != "Unmapped" and cat != m.loc[i, "category"]:
+                log.append((now, k, m.loc[i, "name"], "category", m.loc[i, "category"], cat))
+                m.loc[i, "category"] = cat; touched.add(k)
+            for fld, col in (("lp", "lp"), ("sp", "sp"), ("troas", "target_roas"), ("utgt", "unit_target")):
+                v = u.get(fld)
+                if v in (None, ""):
+                    continue
+                v = _price(v)
+                if abs(v - float(m.loc[i, col])) >= 0.01:  # ignore rounding noise from spreadsheets
+                    log.append((now, k, m.loc[i, "name"], fld, m.loc[i, col], v))
+                    m.loc[i, col] = v; touched.add(k)
+                    if fld == "sp":
+                        m.loc[i, "sp_source"] = "Manual" if v > 0 else "none"
+        summary = dict(saved=len(touched), skipped=skipped,
+                       counts={x: sum(1 for y in log if y[3] == x) for x in ("added", "category", "lp", "sp", "troas", "utgt")},
+                       changes=[dict(sku_id=x[1], name=x[2], field=x[3], old=str(x[4]), new=str(x[5])) for x in log])
+        if dry or not log:
+            return summary
+        STORE.save_master(m, log)
+        return summary
+
+
+def add_sku(sku_id, name, category, lp, sp):
+    k, nm = str(sku_id or "").strip(), str(name or "").strip()
+    if not k or not nm:
+        raise ValueError("SKU ID and SKU name are both required")
+    if re.search(r"\s", k) or len(k) > 64:
+        raise ValueError("SKU ID cannot contain spaces and must be under 64 characters")
+    f, m = STORE.facts(), STORE.master()
+    if k in set(f.names.index) or k in set(m["sku_id"]):
+        raise ValueError("That SKU ID already exists. Edit it (or restore it if it was deleted) instead of adding it again.")
+    return save_master([{"sku_id": k, "name": nm, "category": category, "lp": lp, "sp": sp}])
+
+
+def set_deleted(sku_id, flag):
+    """Delete hides a SKU, and its sales, from every view and download. Nothing is erased, so it can be restored."""
+    with LOCK:
+        k = str(sku_id or "").strip()
+        f, m = STORE.facts(), STORE.master()
+        if k not in set(f.names.index) | set(m["sku_id"]):
+            raise ValueError("Unknown SKU ID")
+        if k not in set(m["sku_id"]):
+            m.loc[len(m)] = dict(sku_id=k, name=f.names[k], category="Unmapped", lp=0.0, sp=0.0, sp_source="none", deleted=0, target_roas=0.0, unit_target=0.0)
+        i = m.index[m["sku_id"] == k][0]
+        if int(m.loc[i, "deleted"]) == int(flag):
+            return {"saved": 0}
+        m.loc[i, "deleted"] = int(flag)
+        STORE.save_master(m, [(datetime.datetime.now().isoformat(timespec="seconds"), k, m.loc[i, "name"], "deleted" if flag else "restored", "", "")])
+        return {"saved": 1}
+
+
+def _norm(c):
+    return re.sub(r"[^a-z0-9]", "", str(c).lower())
+
+
+def sheet_to_updates(raw: bytes):
+    """Read an uploaded mapping sheet (.xlsx or .csv). Needs a 'SKU ID' column; Category, LP and SP are optional."""
+    df = pd.read_excel(io.BytesIO(raw), sheet_name=0, dtype=object) if raw[:2] == b"PK" else pd.read_csv(io.BytesIO(raw), dtype=object, encoding="utf-8-sig")
+    cols = {_norm(c): c for c in df.columns}
+    idc = cols.get("skuid") or cols.get("itemid")
+    if not idc:
+        raise ValueError("The sheet needs a 'SKU ID' column. Download the mapping sheet and edit that file.")
+    updates, errors = [], []
+    for n, (_, r) in enumerate(df.iterrows(), start=2):
+        k = r[idc]
+        if k is None or (isinstance(k, float) and pd.isna(k)) or str(k).strip() == "":
+            continue
+        u = {"sku_id": str(k).strip()}
+        nmc = cols.get("skuname") or cols.get("name") or cols.get("itemname") or cols.get("productname")
+        if nmc and not pd.isna(r[nmc]):
+            u["name"] = str(r[nmc]).strip()
+        if "category" in cols and not pd.isna(r[cols["category"]]):
+            u["category"] = str(r[cols["category"]]).strip()
+        for f in ("lp", "sp"):
+            if f in cols and not pd.isna(r[cols[f]]) and str(r[cols[f]]).strip() != "":
+                try:
+                    v = float(str(r[cols[f]]).replace(",", "").replace("₹", "").strip())
+                    if v < 0:
+                        raise ValueError
+                    u[f] = v
+                except ValueError:
+                    errors.append(f"Row {n}: {f.upper()} '{r[cols[f]]}' is not a valid price")
+        for key, names in (("troas", ("targetroas",)), ("utgt", ("dailyunittarget", "unittarget"))):
+            col = next((cols[n] for n in names if n in cols), None)
+            if col and not pd.isna(r[col]) and str(r[col]).strip() != "":
+                try:
+                    v = float(str(r[col]).replace(",", "").strip())
+                    if v < 0:
+                        raise ValueError
+                    u[key] = v
+                except ValueError:
+                    errors.append(f"Row {n}: {'Target ROAS' if key == 'troas' else 'Daily unit target'} '{r[col]}' is not a valid number")
+        updates.append(u)
+    if errors:
+        raise ValueError("; ".join(errors[:8]) + (f"; and {len(errors) - 8} more" if len(errors) > 8 else ""))
+    return updates
+
+
+def export_master(fmt):
+    """The whole mapping sheet: one row per SKU with its category, LP and SP, to edit and upload back."""
+    f, mm, names, d, deleted = active()
+    last = d[d.Quantity > 0].groupby("SKU ID")["dt"].max()
+    tot = d.groupby("SKU ID").agg(units=("Quantity", "sum"), gmv=("GMV", "sum"))
+    m = mm.set_index("sku_id")
+    rows = []
+    for k, name in names.items():
+        cat, lp, sp, src = "", None, None, ""
+        if k in m.index:
+            cat = str(m.loc[k, "category"])
+            lp = float(m.loc[k, "lp"]) if m.loc[k, "lp"] > 0 else None
+            sp = float(m.loc[k, "sp"]) if m.loc[k, "sp"] > 0 else None
+            src = str(m.loc[k, "sp_source"]) if sp else ""
+        status = "Not in master" if k not in m.index else "Missing LP and SP" if not lp and not sp else "Missing LP" if not lp else "Missing SP" if not sp else "OK"
+        rows.append({"SKU ID": k, "SKU Name": name, "Category": cat, "LP": lp, "SP": sp, "SP Source": src, "Target ROAS": (float(m.loc[k, "target_roas"]) or None) if k in m.index else None, "Daily Unit Target": (float(m.loc[k, "unit_target"]) or None) if k in m.index else None, "Status": status,
+                     "Units Sold": int(tot.loc[k, "units"]) if k in tot.index else 0, "GMV": float(tot.loc[k, "gmv"]) if k in tot.index else 0.0,
+                     "Last Sold": last[k].strftime("%d-%m-%Y") if k in last.index else ""})
+    df = pd.DataFrame(rows)
+    df["_ok"] = df["Status"] == "OK"
+    df = df.sort_values(["_ok", "GMV"], ascending=[True, False]).drop(columns="_ok")
+    stamp = datetime.date.today().isoformat()
+    if fmt == "csv":
+        return df.to_csv(index=False).encode("utf-8-sig"), f"Zepto_mapping_sheet_{stamp}.csv", "text/csv; charset=utf-8"
+    from openpyxl.styles import PatternFill, Font
+    from openpyxl.worksheet.datavalidation import DataValidation
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+        df.to_excel(xw, sheet_name="Mapping", index=False)
+        ws = xw.sheets["Mapping"]
+        ws.freeze_panes = "C2"
+        edit = PatternFill("solid", fgColor="FFF2CC")
+        for c in ws[1]:
+            c.font = Font(bold=True)
+            if c.value in ("Category", "LP", "SP", "Target ROAS", "Daily Unit Target"):
+                c.fill = edit
+        for col in ws.columns:
+            w = max(len(str(c.value)) if c.value is not None else 0 for c in list(col)[:200])
+            ws.column_dimensions[col[0].column_letter].width = min(max(10, w + 2), 60)
+        cats = sorted({c for c in df["Category"] if c})
+        if cats and len(",".join(cats)) < 250:
+            dv = DataValidation(type="list", formula1='"' + ",".join(cats) + '"', allow_blank=True, showErrorMessage=False)
+            ws.add_data_validation(dv)
+            dv.add(f"C2:C{len(df) + 1}")
+        pd.DataFrame({"How to use": [
+            "1. Edit the yellow columns on the Mapping sheet: Category, LP, SP, Target ROAS and Daily Unit Target. Type a new category name to create one.",
+            "2. Leave a cell empty to keep the current value. Do not change the SKU ID column; it is how rows are matched.",
+            "3. Save the file and upload it on the Mapping tab of the dashboard. You will see a preview of every change before it is applied.",
+            "4. The other columns (Status, Units, GMV, Last Sold) are for your reference and are ignored on upload.",
+            "5. SKUs are listed with the ones that need attention first, biggest GMV first.",
+            "6. To add a new SKU, add a row at the bottom with a new SKU ID and a SKU Name (and a Category, LP and SP if you have them). Deleting is done on the dashboard, not here."]}).to_excel(xw, sheet_name="Instructions", index=False)
+        xw.sheets["Instructions"].column_dimensions["A"].width = 130
+    return buf.getvalue(), f"Zepto_mapping_sheet_{stamp}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+# ---- advertising and inventory uploads: any reasonable column names are recognised
+SKU_NAMES = ["zeptoskuid", "skuid", "productid", "itemid", "pvid", "zeptopvid", "skucode", "sku", "id"]
+ADS_ALIASES = {"date": ["date", "day", "reportdate", "adsdate"], "sku_id": SKU_NAMES, "product_name": ["productname", "skuname", "name", "product", "itemname"],
+               "campaign": ["campaign", "campaignname"], "spend": ["adspend", "spend", "cost", "adcost"],
+               "sales": ["attributedsales", "adrevenue", "adsales", "attributedrevenue", "revenue", "sales"],
+               "reported_roas": ["reportedroas", "roas"], "impressions": ["adimpressions", "impressions"], "clicks": ["clicks", "adclicks"],
+               "orders": ["orders", "orderssku", "adorders"], "atc": ["atc", "addtocart"], "status": ["status", "campaignstatus"]}
+INV_ALIASES = {"date": ["snapshotdate", "date", "asof", "asofdate", "reportdate"], "sku_id": SKU_NAMES, "product_name": ["productname", "skuname", "name", "product", "itemname"],
+               "location": ["location", "city", "cityname", "store", "darkstore", "warehouse", "fcname", "facility"],
+               "stock": ["sellablestock", "sellable", "stock", "soh", "qoh", "availablestock", "availableunits", "quantity", "inventory"],
+               "inbound": ["inboundunits", "inbound", "intransit", "incoming"]}
+FIELD_LABEL = {"date": "Date", "sku_id": "SKU ID", "spend": "Ad Spend", "sales": "Attributed Sales", "stock": "Sellable Stock"}
+
+
+def _read_any(raw: bytes):
+    if raw[:2] == b"PK":
+        return pd.read_excel(io.BytesIO(raw), sheet_name=0, header=None, dtype=object)
+    return pd.read_csv(io.BytesIO(raw), header=None, dtype=object, encoding="utf-8-sig", engine="python", on_bad_lines="skip")
+
+
+def _map_columns(df, aliases, required, label):
+    keys = {a for v in aliases.values() for a in v}
+    h = next((i for i in range(min(len(df), 20)) if sum(1 for c in df.iloc[i].tolist() if _norm(c) in keys) >= 2), 0)
+    body = df.iloc[h + 1:].copy()
+    body.columns = [str(c) for c in df.iloc[h].tolist()]
+    normed = {}
+    for c in body.columns:
+        normed.setdefault(_norm(c), c)
+    out, missing = {}, []
+    for field, names in aliases.items():
+        col = next((normed[n] for n in names if n in normed), None)
+        if col is None:
+            if field in required:
+                missing.append(FIELD_LABEL.get(field, field))
+        else:
+            out[field] = body[col]
+    if missing:
+        raise ValueError(f"The {label} file has no column for: {', '.join(missing)}. Columns found: {', '.join(list(body.columns)[:14])}.")
+    return pd.DataFrame(out)
+
+
+def _dates(series):
+    s = series.astype(str).str.strip().str[:10]
+    d = pd.to_datetime(s, format="%Y-%m-%d", errors="coerce")
+    for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+        m = d.isna()
+        if m.any():
+            d[m] = pd.to_datetime(s[m], format=fmt, errors="coerce")
+    return d
+
+
+def _sid(x):
+    x = str(x).strip()
+    return x[:-2] if x.endswith(".0") and x[:-2].isdigit() else ("" if x.lower() in ("nan", "none") else x)
+
+
+def _num(series):
+    return pd.to_numeric(series.astype(str).str.replace(",", "").str.replace("₹", "").str.replace("%", "").str.strip(), errors="coerce").fillna(0.0)
+
+
+def _finish(df, cols, num, default_date=None):
+    if "date" not in df.columns:
+        if not default_date:
+            raise ValueError("The file has no date column. Choose the snapshot date and upload again.")
+        df["date"] = default_date
+    dt = _dates(df["date"])
+    bad = int(dt.isna().sum())
+    df = df[dt.notna()].copy()
+    df["date"] = dt[dt.notna()].dt.strftime("%Y-%m-%d")
+    df["sku_id"] = df["sku_id"].map(_sid)
+    df = df[df["sku_id"] != ""].copy()
+    for c in num:
+        df[c] = _num(df[c]) if c in df.columns else 0.0
+    for c in cols:
+        if c not in num and c not in df.columns:
+            df[c] = ""
+    for c in ("product_name", "campaign", "location"):
+        if c in df.columns:
+            df[c] = df[c].fillna("").astype(str).str.strip()
+    if "location" in df.columns:
+        df["location"] = df["location"].replace("", "All locations")
+    return df[cols], bad
+
+
+def _upload_summary(df, dates, bad):
+    known = set(STORE.facts().names.index) | set(STORE.master()["sku_id"])
+    ids = sorted(set(df["sku_id"]))
+    unmatched = [i for i in ids if i not in known]
+    return dict(rows=len(df), dates=dates, skus=len(ids), ignored=bad, unmatched_count=len(unmatched), unmatched=unmatched[:8])
+
+
+def upload_ads(raw, pfrom=None, pto=None):
+    """Advertising report. Rows with a SKU ID are SKU-level. Without one the report is campaign-level, and without a date
+    column its totals are spread evenly over the period you give (From and To), since Zepto's campaign report has no dates."""
+    df = _map_columns(_read_any(raw), ADS_ALIASES, ("spend", "sales"), "advertising")
+    for c in ADS_NUM:
+        df[c] = _num(df[c]) if c in df.columns else 0.0
+    for c in ("campaign", "product_name", "status"):
+        df[c] = df[c].fillna("").astype(str).str.strip() if c in df.columns else ""
+    has_sku = "sku_id" in df.columns and df["sku_id"].map(_sid).ne("").any()
+    df["sku_id"] = df["sku_id"].map(_sid) if has_sku else ""
+    df["level"] = "sku" if has_sku else "campaign"
+    bad, spread = 0, None
+    if "date" in df.columns:
+        dt = _dates(df["date"])
+        bad = int(dt.isna().sum())
+        df = df[dt.notna()].copy()
+        df["date"] = dt[dt.notna()].dt.strftime("%Y-%m-%d")
+    else:
+        if not (pfrom and pto):
+            raise ValueError("This report has no date column. Enter the dates it covers (From and To) and upload again.")
+        a, z = pd.Timestamp(pfrom), pd.Timestamp(pto)
+        if z < a:
+            raise ValueError("The 'To' date is before the 'From' date.")
+        days = pd.date_range(a, z)
+        if len(days) > 400:
+            raise ValueError("That period is longer than 400 days. Check the From and To dates.")
+        parts = []
+        for d in days:
+            x = df.copy()
+            x["date"] = d.strftime("%Y-%m-%d")
+            for c in ("spend", "sales", "impressions", "clicks", "orders", "atc"):
+                x[c] = x[c] / len(days)
+            parts.append(x)
+        df, spread = pd.concat(parts, ignore_index=True), len(days)
+    df = df[ADS_COLS]
+    if not len(df):
+        raise ValueError("No usable rows found. Check the Date and SKU ID columns.")
+    out = _upload_summary(df[df["sku_id"] != ""] if has_sku else df.assign(sku_id="__campaign__"), STORE.merge_ads(df), bad)
+    if not has_sku:
+        out.update(unmatched_count=0, unmatched=[], skus=0)
+    return dict(out, level=df["level"].iloc[0], spread_days=spread, campaigns=int(df["campaign"].nunique()), rows=len(df))
+
+
+def upload_inventory(raw, default_date=None):
+    df, bad = _finish(_map_columns(_read_any(raw), INV_ALIASES, ("sku_id", "stock"), "inventory"), INV_COLS, ("stock", "inbound"), default_date)
+    if not len(df):
+        raise ValueError("No usable rows found. Check the SKU ID and Sellable Stock columns.")
+    return _upload_summary(df, STORE.merge_inventory(df), bad)
+
+
+def growth_payload():
+    """Advertising rows, the latest stock snapshot (plus stock history per SKU) and the action tracker."""
+    a, inv = STORE.ads(), STORE.inventory()
+    status = {r.campaign: r.status for r in a.sort_values("date").itertuples() if r.status}
+    a = a.groupby(["date", "sku_id", "campaign", "level"], as_index=False).agg(spend=("spend", "sum"), sales=("sales", "sum"), impressions=("impressions", "sum"),
+                                                                                clicks=("clicks", "sum"), orders=("orders", "sum"))
+    dates = sorted(inv["date"].unique()) if len(inv) else []
+    latest = [[r.sku_id, r.location, float(r.stock), float(r.inbound)] for r in inv[inv["date"] == dates[-1]].itertuples()] if dates else []
+    hist = {}
+    if dates:
+        piv = inv.groupby(["sku_id", "date"])["stock"].sum().unstack(fill_value=0).reindex(columns=dates, fill_value=0)
+        hist = {k: [float(x) for x in row] for k, row in piv.iterrows()}
+    return dict(ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
+                      round(float(r.clicks), 2), round(float(r.orders), 3), "s" if r.level == "sku" else "c"] for r in a.itertuples()], adsStatus=status,
+                invDates=dates, invLatest=latest, invHist=hist, actions=STORE.actions().to_dict("records"))
+
+
+ACTION_STATUS = ("Open", "In Progress", "Blocked", "Completed")
+
+
+def save_action(row):
+    r = {c: str(row.get(c, "") or "").strip()[:600] for c in ACT_COLS}
+    if r["status"] not in ACTION_STATUS:
+        r["status"] = "Open"
+    if not r["id"]:
+        r["id"], r["created"] = uuid.uuid4().hex[:10], datetime.datetime.now().isoformat(timespec="seconds")
+    elif not r["created"]:
+        old = STORE.actions()
+        hit = old[old["id"] == r["id"]]
+        r["created"] = hit["created"].iloc[0] if len(hit) else datetime.datetime.now().isoformat(timespec="seconds")
+    STORE.save_action(r)
+    return r
+
+
+def template(kind):
+    heads = {"ads": "Date,Zepto_SKU_ID,Product_Name,Campaign,Ad_Spend,Attributed_Sales,Reported_ROAS",
+             "inventory": "Snapshot_Date,Zepto_SKU_ID,Product_Name,Location,Sellable_Stock,Inbound_Units"}
+    return (heads[kind] + "\n").encode("utf-8-sig"), f"Zepto_{kind}_template.csv", "text/csv; charset=utf-8"
+
+
+def merge_upload(raw: bytes):
+    return STORE.merge_upload(pd.read_csv(io.BytesIO(raw)))
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    server_version = "ZeptoTracker"
+    sys_version = ""
+
+    # ---- helpers
+    def _send(self, code, body=b"", ctype="application/json", extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, separators=(",", ":")).encode())
+
+    def _file(self, body, fname, ctype):
+        self._send(200, body, ctype, {"Content-Disposition": f'attachment; filename="{fname}"'})
+
+    def _ip(self):
+        fwd = self.headers.get("Cf-Connecting-Ip") or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        return fwd or self.client_address[0]
+
+    def authorized(self):
+        # Hosted (or any request arriving through a proxy or tunnel) must log in. Your own computer, directly, need not.
+        proxied = bool(self.headers.get("Cf-Connecting-Ip") or self.headers.get("X-Forwarded-For"))
+        if not (HOSTED or proxied or os.environ.get("DASHBOARD_PASSWORD")):
+            return True
+        ip, now = self._ip(), time.time()
+        n, since = FAILS.get(ip, (0, now))
+        if now - since > FAIL_WINDOW:
+            n, since = 0, now
+        if n >= FAIL_LIMIT:
+            self._send(429, b"Too many wrong passwords. Try again in a few minutes.", "text/plain", {"Retry-After": str(int(FAIL_WINDOW))})
+            return False
+        h = self.headers.get("Authorization", "")
+        if h.startswith("Basic "):
+            try:
+                given = base64.b64decode(h[6:]).decode().split(":", 1)[1]
+                if hmac.compare_digest(given.encode(), password().encode()):
+                    FAILS.pop(ip, None)
+                    return True
+                FAILS[ip] = (n + 1, since)
+            except Exception:
+                pass
+        self._send(401, b"Login required", "text/plain", {"WWW-Authenticate": 'Basic realm="Zepto Sale Tracker"'})
+        return False
+
+    # ---- routes
+    def do_GET(self):
+        route = self.path.split("?")[0]
+        if route == "/healthz":                      # for the hosting platform; shows nothing private
+            try:
+                STORE.ping()
+                return self._send(200, b"ok", "text/plain")
+            except Exception:
+                return self._send(503, b"database unreachable", "text/plain")
+        if not self.authorized():
+            return
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        try:
+            if route in ("/", "/index.html"):        # the only file this server hands out
+                with open(os.path.join(ROOT, "index.html"), "rb") as fh:
+                    return self._send(200, fh.read(), "text/html; charset=utf-8")
+            if route == "/api/data":
+                return self._json(payload())
+            if route == "/api/growth":
+                return self._json(growth_payload())
+            if route == "/api/template":
+                return self._file(*template("inventory" if q.get("kind", ["ads"])[0] == "inventory" else "ads"))
+            if route == "/api/master/export":
+                return self._file(*export_master("csv" if q.get("fmt", ["xlsx"])[0] == "csv" else "xlsx"))
+            if route == "/api/export":
+                f, t = q["from"][0], q["to"][0]
+                pd.Timestamp(f); pd.Timestamp(t)
+                return self._file(*export_report("xlsx" if q.get("kind", ["lines"])[0] == "xlsx" else "lines", f, t))
+        except Exception as e:
+            return self._json({"ok": False, "error": str(e)}, 400)
+        self._send(404, b"Not found", "text/plain")
+
+    def do_POST(self):
+        if not self.authorized():
+            return
+        route = self.path.split("?")[0]
+        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/actions"):
+            return self._json({"error": "not found"}, 404)
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if size > MAX_BODY:
+                return self._json({"ok": False, "error": f"File is larger than {MAX_BODY // 1048576} MB"}, 413)
+            raw = self.rfile.read(size)
+            if route == "/api/master":
+                return self._json({"ok": True, **save_master(json.loads(raw)["updates"])})
+            if route == "/api/ads/upload":
+                aq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                return self._json({"ok": True, **upload_ads(raw, aq.get("from", [""])[0] or None, aq.get("to", [""])[0] or None)})
+            if route == "/api/inventory/upload":
+                dq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("date", [""])[0]
+                return self._json({"ok": True, **upload_inventory(raw, dq or None)})
+            if route == "/api/actions":
+                b = json.loads(raw)
+                if b.get("action") == "delete":
+                    STORE.delete_action(str(b.get("id", "")))
+                    return self._json({"ok": True})
+                return self._json({"ok": True, "row": save_action(b.get("row", {}))})
+            if route == "/api/sku":
+                b = json.loads(raw)
+                act = b.get("action")
+                if act == "add":
+                    return self._json({"ok": True, **add_sku(b.get("sku_id"), b.get("name"), b.get("category"), b.get("lp"), b.get("sp"))})
+                if act in ("delete", "restore"):
+                    return self._json({"ok": True, **set_deleted(b.get("sku_id"), act == "delete")})
+                raise ValueError("Unknown action")
+            if route == "/api/master/upload":
+                dry = "mode=apply" not in self.path
+                return self._json({"ok": True, "dry": dry, **save_master(sheet_to_updates(raw), dry=dry)})
+            self._json({"ok": True, "dates": merge_upload(raw)})
+        except Exception as e:
+            self._json({"ok": False, "error": str(e)}, 400)
+
+    def log_message(self, *a):
+        pass
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False  # on Windows True lets two servers share one port
+
+
+if __name__ == "__main__":
+    if HOSTED and not os.environ.get("DASHBOARD_PASSWORD"):
+        sys.exit("DASHBOARD_PASSWORD must be set when the dashboard is hosted. Set it in your host's environment settings.")
+    if HOSTED and STORE.kind != "mongo":
+        sys.exit("MONGODB_URI must be set when the dashboard is hosted, because the host's disk is wiped on every deploy.")
+    try:
+        srv = Server((HOST, PORT), H)
+    except OSError:
+        sys.exit(f"Port {PORT} is already in use, so the dashboard is probably already running. Open {URL} in your browser, "
+                 f"or stop the other copy first (close its terminal, or press Ctrl+C there).")
+    with srv:
+        print(f"\nZepto Sale Tracker running ({STORE.kind} storage) at:\n\n    {URL}\n", flush=True)
+        if not HOSTED and not os.environ.get("NO_BROWSER"):
+            webbrowser.open(URL)
+        srv.serve_forever()

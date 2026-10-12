@@ -1,0 +1,179 @@
+"""Checks that the MongoDB backend gives the dashboard exactly the same answers as the CSV backend.
+Uses an in-memory mock MongoDB, so it needs no server:   python test_storage.py
+"""
+import os, io, json, shutil, tempfile
+import mongomock
+import pandas as pd
+os.environ.pop("MONGODB_URI", None)
+import serve
+from storage import CsvStore, MongoStore
+from migrate_to_mongo import migrate
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+csv = CsvStore(ROOT)
+_tmp = tempfile.mkdtemp(); shutil.copytree(os.path.join(ROOT, "data"), os.path.join(_tmp, "data")); csv_copy = CsvStore(_tmp)  # throw-away copy for tests that write
+mongo = MongoStore(client=mongomock.MongoClient())
+assert migrate(csv, mongo), "migration check failed"
+
+
+def run(store, fn, *a):
+    serve.STORE = store
+    return fn(*a)
+
+
+def same(name, a, b):
+    ok = json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+    print(("PASS " if ok else "FAIL ") + name)
+    assert ok, name
+
+
+same("dashboard data (payload)", run(csv, serve.payload), run(mongo, serve.payload))
+for kind in ("lines", "xlsx"):
+    a, b = run(csv, serve.export_report, kind, "2026-09-05", "2026-09-11"), run(mongo, serve.export_report, kind, "2026-09-05", "2026-09-11")
+    if kind == "lines":
+        same("sales line export", a[0].decode("utf-8-sig"), b[0].decode("utf-8-sig"))
+    else:
+        xa, xb = pd.read_excel(io.BytesIO(a[0]), sheet_name=None), pd.read_excel(io.BytesIO(b[0]), sheet_name=None)
+        same("Excel report (all 4 sheets)", {k: v.to_dict("records") for k, v in xa.items()}, {k: v.to_dict("records") for k, v in xb.items()})
+ma, mb = run(csv, serve.export_master, "csv"), run(mongo, serve.export_master, "csv")
+same("mapping sheet download", ma[0].decode("utf-8-sig"), mb[0].decode("utf-8-sig"))
+
+# editing on Mongo: preview changes nothing, apply changes, backup + log are written, re-upload says no changes
+serve.STORE = mongo
+sku = next(s for s in serve.payload()["skus"] if sum(s["q"]) > 0 and s["lp"] != 100.0 and s["sp"] != 130.0 and s["cat"] != "Test Cat")
+ups = [{"sku_id": sku["id"], "category": "Test Cat", "lp": 100, "sp": 130}]
+prev = serve.save_master(ups, dry=True)
+assert prev["saved"] == 1 and prev["counts"] == {"added": 0, "category": 1, "lp": 1, "sp": 1, "troas": 0, "utgt": 0}, prev
+assert next(s for s in serve.payload()["skus"] if s["id"] == sku["id"])["cat"] == sku["cat"], "preview must not save"
+print("PASS preview does not save")
+logged_before = mongo.db.mapping_log.count_documents({})
+serve.save_master(ups)
+after = next(s for s in serve.payload()["skus"] if s["id"] == sku["id"])
+assert (after["cat"], after["lp"], after["sp"]) == ("Test Cat", 100.0, 130.0), after
+assert mongo.db.mapping_log.count_documents({}) - logged_before == 3, "3 changes should be logged"
+assert mongo.db.master_backups.count_documents({}) == 1, "old price list should be backed up"
+assert serve.save_master(ups, dry=True)["saved"] == 0
+print("PASS edit saved, logged, backed up, repeat shows no changes")
+
+# uploading a day twice replaces it, a new day adds it
+raw = pd.read_csv(csv.sales)
+day = raw[raw["Sales Date"] == raw["Sales Date"].iloc[0]]
+before = len(mongo.facts().rows)
+serve.merge_upload(day.to_csv(index=False).encode())
+serve.merge_upload(day.to_csv(index=False).encode())
+assert len(mongo.facts().rows) == before, "re-uploading a day must not duplicate it"
+new = day.copy(); new["Sales Date"] = "01-12-2030"
+serve.merge_upload(new.to_csv(index=False).encode())
+assert mongo.facts().days[-1] == "2030-12-01" and len(mongo.facts().rows) > before
+print("PASS re-upload replaces, new day adds")
+try:
+    serve.merge_upload(b"a,b\n1,2\n"); raise SystemExit("bad file was accepted")
+except ValueError as e:
+    print("PASS bad file rejected:", e)
+
+# ---- add / delete / restore SKUs, on both backends ----
+def sku_flow(store, label):
+    serve.STORE = store
+    base = serve.payload()
+    serve.add_sku("NEW-SKU-001", "Ugaoo Test Plant | Gifting", "Plant", 100, 130)
+    p = serve.payload(); new = next(x for x in p["skus"] if x["id"] == "NEW-SKU-001")
+    assert (new["name"], new["cat"], new["lp"], new["sp"], sum(new["q"])) == ("Test Plant", "Plant", 100.0, 130.0, 0), new
+    assert len(p["skus"]) == len(base["skus"]) + 1
+    for bad in (("NEW-SKU-001", "x", "", "", ""), ("", "x", "", "", ""), ("has space", "x", "", "", ""), ("NEW-SKU-002", "", "", "", ""), ("NEW-SKU-003", "x", "", "abc", "")):
+        try:
+            serve.add_sku(*bad); raise SystemExit(label + ": bad add accepted " + str(bad))
+        except ValueError:
+            pass
+    sold = max(base["skus"], key=lambda x: sum(x["q"]))
+    tot_before = sum(sum(x["q"]) for x in base["skus"]); city_before = sum(sum(c["q"]) for c in base["cities"])
+    serve.set_deleted(sold["id"], True)
+    p = serve.payload()
+    assert sold["id"] not in {x["id"] for x in p["skus"]}
+    assert sum(sum(x["q"]) for x in p["skus"]) == tot_before - sum(sold["q"]), "totals must drop by the deleted SKU's sales"
+    assert sum(sum(c["q"]) for c in p["cities"]) == city_before - sum(sold["q"]), "city totals must drop too"
+    assert next(d for d in p["deleted"] if d["id"] == sold["id"])["units"] == sum(sold["q"])
+    assert sold["id"] not in serve.export_report("lines", "2026-08-01", "2026-12-31")[0].decode("utf-8-sig")
+    assert sold["id"] not in serve.export_master("csv")[0].decode("utf-8-sig")
+    assert serve.save_master([{"sku_id": sold["id"], "category": "X"}], dry=True)["skipped"] == [sold["id"]], "deleted SKU is skipped by edits"
+    serve.set_deleted(sold["id"], False)
+    p = serve.payload()
+    assert sum(sum(x["q"]) for x in p["skus"]) == tot_before and sold["id"] not in [d["id"] for d in p["deleted"]] and sold["id"] in {x["id"] for x in p["skus"]}
+    sheet = b"SKU ID,SKU Name,Category,LP,SP\nSHEET-NEW-1,Ugaoo Sheet Pot,Pot,50,70\nNO-NAME-1,,Pot,1,2\n"
+    pv = serve.save_master(serve.sheet_to_updates(sheet), dry=True)
+    assert pv["counts"]["added"] == 1 and pv["skipped"] == ["NO-NAME-1"], pv
+    serve.save_master(serve.sheet_to_updates(sheet))
+    assert next(x for x in serve.payload()["skus"] if x["id"] == "SHEET-NEW-1")["cat"] == "Pot"
+    print("PASS " + label + ": add, delete (totals, exports, restore), add from sheet")
+    return serve.payload()
+
+mongo2 = MongoStore(client=mongomock.MongoClient())
+migrate(csv_copy, mongo2)
+pa, pb = sku_flow(csv_copy, "CSV store"), sku_flow(mongo2, "MongoDB store")
+same("CSV and MongoDB agree after add/delete/restore", pa, pb)
+
+# ---- advertising, inventory snapshots, action tracker, per-SKU targets: both backends ----
+def growth_flow(store, label):
+    serve.STORE = store
+    ids = [x["id"] for x in serve.payload()["skus"] if sum(x["q"]) > 0][:2]
+    ads = (f"Date,Zepto_SKU_ID,Campaign,Ad_Spend,Attributed_Sales,Reported_ROAS\n2026-10-07,{ids[0]},Brand,500,2500,5\n"
+           f"2026-10-08,{ids[0]},Brand,600,1800,3\n2026-10-08,{ids[1]},Search,300,0,0\n2026-10-08,NOT-A-SKU,Search,50,10,0.2\n").encode()
+    inv = f"SKU ID,Location,Sellable Stock,Inbound Units\n{ids[0]},Bengaluru,120,50\n{ids[0]},Mumbai,40,0\n{ids[1]},Bengaluru,0,200\n".encode()
+    r = serve.upload_ads(ads); serve.upload_ads(ads)                       # uploading twice must not double count
+    assert (r["rows"], r["unmatched"]) == (4, ["NOT-A-SKU"]), r
+    serve.upload_inventory(inv, "2026-10-08"); serve.upload_inventory(inv, "2026-10-08")
+    serve.upload_inventory(inv.replace(b"120", b"90"), "2026-10-09")       # a newer snapshot becomes "latest"
+    g = serve.growth_payload()
+    assert len(g["ads"]) == 4 and round(sum(x[3] for x in g["ads"]), 2) == 1450.0, g["ads"]
+    assert g["invDates"] == ["2026-10-08", "2026-10-09"] and len(g["invLatest"]) == 3
+    assert g["invHist"][ids[0]] == [160.0, 130.0], g["invHist"]
+    a = serve.save_action({"week_start": "2026-10-05", "sku_id": ids[0], "issue_type": "Low stock", "proposed_action": "Raise PO", "status": "bogus"})
+    assert a["status"] == "Open" and a["id"] and a["created"]
+    b = serve.save_action({**a, "status": "Completed", "actual_impact": "1200"})
+    assert b["id"] == a["id"] and b["created"] == a["created"] and len(store.actions()) == 1 and store.actions().iloc[0]["status"] == "Completed"
+    store.delete_action(a["id"]); assert len(store.actions()) == 0
+    u = [{"sku_id": ids[0], "troas": 4, "utgt": 150}]
+    assert serve.save_master(u, dry=True)["counts"]["troas"] == 1
+    serve.save_master(u)
+    t = next(x for x in serve.payload()["skus"] if x["id"] == ids[0]); assert (t["troas"], t["utgt"]) == (4.0, 150.0), t
+    assert serve.save_master(serve.sheet_to_updates(serve.export_master("csv")[0]), dry=True)["saved"] == 0
+    print("PASS " + label + ": ads, inventory snapshots, actions, targets")
+    return {"ads": g["ads"], "invDates": g["invDates"], "invLatest": sorted(g["invLatest"]), "invHist": g["invHist"]}
+
+ga, gb = growth_flow(csv_copy, "CSV store"), growth_flow(mongo2, "MongoDB store")
+same("CSV and MongoDB agree on ads and inventory", ga, gb)
+
+# ---- Zepto's campaign-level ads report: no dates, no SKU IDs; spread over the period you give ----
+def campaign_flow(store, label):
+    serve.STORE = store
+    head = "CampaignName,BrandID,BrandName,CampaignType,Atc,Clicks,Cpc,Cpm,Daily_budget,Impressions,New_to_brand_user_percentage,Orders,Other_skus,Revenue,Roas,Robas,Same_skus,Spend,Status,Unique_considerations,Unique_reach\n"
+    rep = (head + "Alpha,x,Ugaoo,AUCTION_UP_SELL,10,100,10,500,1000,2000,0,20,5,4000,4,4,15,1000,ACTIVE,0,0\n"
+                  "Beta,x,Ugaoo,AUCTION_UP_SELL,2,10,10,800,500,300,0,0,0,0,0,0,0,300,PAUSED,0,0\n").encode()
+    try:
+        serve.upload_ads(rep); raise SystemExit(label + ": a report with no dates and no period was accepted")
+    except ValueError:
+        pass
+    try:
+        serve.upload_ads(rep, "2026-10-08", "2026-10-02"); raise SystemExit(label + ": reversed period accepted")
+    except ValueError:
+        pass
+    r = serve.upload_ads(rep, "2026-10-02", "2026-10-08")
+    assert (r["level"], r["spread_days"], r["campaigns"], r["rows"]) == ("campaign", 7, 2, 14), r
+    g = serve.growth_payload()
+    ads = [x for x in g["ads"] if x[8] == "c"]
+    assert len(ads) == 14 and abs(sum(x[3] for x in ads) - 1300) < 0.2 and abs(sum(x[4] for x in ads) - 4000) < 0.2, (len(ads), sum(x[3] for x in ads))
+    assert abs(sum(x[6] for x in ads) - 110) < 0.2 and abs(sum(x[7] for x in ads) - 20) < 0.05, "clicks and orders are spread too"
+    assert g["adsStatus"] == {"Alpha": "ACTIVE", "Beta": "PAUSED"}, g["adsStatus"]
+    sid = next(x["id"] for x in serve.payload()["skus"] if sum(x["q"]) > 0)
+    serve.upload_ads(f"Date,Zepto_SKU_ID,Campaign,Ad_Spend,Attributed_Sales\n2026-10-05,{sid},Alpha,50,200\n".encode())
+    lv = store.ads().groupby("level").size().to_dict()
+    assert lv.get("campaign") == 14 and lv.get("sku") >= 1, "a SKU-level upload must not wipe the campaign rows: " + str(lv)
+    serve.upload_ads(rep, "2026-10-02", "2026-10-08")
+    assert store.ads().groupby("level").size().to_dict() == lv, "re-uploading the same period must replace, not add"
+    serve.upload_ads(rep, "2026-10-09", "2026-10-09")
+    assert (store.ads()["level"] == "campaign").sum() == 16, "a different period adds its own days"
+    print("PASS " + label + ": campaign-level ads report (spread, status, levels, replace)")
+    return sorted((x[0], x[2], x[3], x[4]) for x in serve.growth_payload()["ads"] if x[8] == "c")
+
+ca, cb = campaign_flow(csv_copy, "CSV store"), campaign_flow(mongo2, "MongoDB store")
+same("CSV and MongoDB agree on campaign-level ads", ca, cb)
+print("\nAll storage checks passed.")

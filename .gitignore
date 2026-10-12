@@ -1,0 +1,9 @@
+.venv/
+data/
+tunnel.log
+__pycache__/
+*.tmp
+*.bak
+*.orig
+.vscode/
+unmapped_skus.csv
