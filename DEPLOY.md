@@ -14,6 +14,17 @@ You need two free accounts: **MongoDB Atlas** (the database) and **Render** (the
    `mongodb+srv://USER:PASSWORD@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority`
    Put your real password in place of `PASSWORD`.
 
+### Check the connection first
+
+Before copying any data, make sure the connection string works:
+
+```powershell
+$env:MONGODB_URI = "mongodb+srv://USER:PASSWORD@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority"
+.\.venv\Scripts\python check_mongo.py
+```
+
+It says `OK: connected and logged in.` and `OK: this user can write data.`, or tells you in plain words what to fix. The usual causes are the wrong password, special characters in the password that need URL-encoding, or Network Access in Atlas not yet allowing your address.
+
 ## 2. Copy your current data into it (once)
 
 In PowerShell, in the project folder:
