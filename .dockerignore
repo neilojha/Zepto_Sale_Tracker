@@ -11,3 +11,4 @@ unmapped_skus.csv
 test_storage.py
 migrate_to_mongo.py
 DEPLOY.md
+.env
