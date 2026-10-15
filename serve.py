@@ -451,6 +451,41 @@ def upload_inventory(raw, default_date=None):
     return _upload_summary(df, STORE.merge_inventory(df), bad)
 
 
+PERF_ALIASES = {"product_name": ["productname", "product", "skuname", "name"], "stock": ["stockonhand", "soh"]}
+
+
+def upload_performance(raw, default_date=None):
+    """Zepto's Product Performance report. It has no SKU ID, so each row is matched to a SKU by product name,
+    and Stock on Hand is stored as an all-locations inventory snapshot for the given date."""
+    if not default_date:
+        raise ValueError("Choose the snapshot date this report was downloaded for and upload again.")
+    df = _map_columns(_read_any(raw), PERF_ALIASES, ("product_name", "stock"), "product performance")
+    names = STORE.facts().names
+    m = STORE.master()
+    key = lambda x: re.sub(r"\s+", " ", str(x)).strip().lower()
+    full, short = {}, {}
+    for k, n in list(names.items()) + list(zip(m["sku_id"], m["name"])):
+        full.setdefault(key(n), set()).add(k)
+        short.setdefault(key(_clean_name(n)), set()).add(k)
+
+    def resolve(n):
+        for tbl, kk in ((full, key(n)), (short, key(_clean_name(n)))):
+            if len(tbl.get(kk, ())) == 1:
+                return next(iter(tbl[kk]))
+        return ""
+
+    df = df[df["product_name"].notna()].copy()
+    df["sku_id"] = df["product_name"].map(resolve)
+    unmatched = sorted(set(df.loc[df["sku_id"] == "", "product_name"].astype(str)))
+    df = df[df["sku_id"] != ""].copy()
+    df["date"], df["location"] = default_date, "All locations"
+    df, bad = _finish(df, INV_COLS, ("stock", "inbound"), default_date)
+    if not len(df):
+        raise ValueError("No product in this file matched a SKU in your sales data. Check the Product Name column.")
+    out = _upload_summary(df, STORE.merge_inventory(df), bad)
+    return dict(out, unmatched_count=len(unmatched), unmatched=unmatched[:8])
+
+
 def growth_payload():
     """Advertising rows, the latest stock snapshot (plus stock history per SKU) and the action tracker."""
     a, inv = STORE.ads(), STORE.inventory()
@@ -583,7 +618,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not self.authorized():
             return
         route = self.path.split("?")[0]
-        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/actions"):
+        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/performance/upload", "/api/actions"):
             return self._json({"error": "not found"}, 404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -598,6 +633,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if route == "/api/inventory/upload":
                 dq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("date", [""])[0]
                 return self._json({"ok": True, **upload_inventory(raw, dq or None)})
+            if route == "/api/performance/upload":
+                dq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("date", [""])[0]
+                return self._json({"ok": True, **upload_performance(raw, dq or None)})
             if route == "/api/actions":
                 b = json.loads(raw)
                 if b.get("action") == "delete":
