@@ -507,8 +507,8 @@ def upload_listing(raw):
     if "product_name" not in df.columns:
         df["product_name"] = ""
     df["sku_id"] = df["sku_id"].map(_sid)
-    st = df["status"].astype(str).str.strip().str.lower()
-    df["status"] = st.map(lambda x: "Discontinue" if x.startswith("disc") else "Continue" if x.startswith("cont") else "")
+    st = df["status"].fillna("").astype(str).str.strip().str.lower()
+    df["status"] = st.map(lambda x: "Discontinue" if x.startswith("dis") else "Continue" if x.startswith("con") else "")
     df = df[(df["sku_id"] != "") & (df["status"] != "")].drop_duplicates("sku_id", keep="last")
     if not len(df):
         raise ValueError("No rows with a SKU ID and a Status of Continue or Discontinue were found.")
@@ -518,6 +518,30 @@ def upload_listing(raw):
     unmatched = [n or k for k, n in zip(df["sku_id"], df["product_name"].fillna("")) if k not in known]
     return dict(rows=len(df), cont=int((df["status"] == "Continue").sum()), disc=int((df["status"] == "Discontinue").sum()),
                 unmatched_count=len(unmatched), unmatched=unmatched[:8])
+
+
+def export_listing():
+    """Every SKU with its current Con/Dis status, to edit in Excel and upload back with the Upload Con/Dis sheet button."""
+    f, m, names, rows, deleted = active()
+    cur = STORE.listing().set_index("sku_id")["status"].to_dict()
+    cat = m.set_index("sku_id")["category"].to_dict()
+    units = rows.groupby("SKU ID")["Quantity"].sum().to_dict()
+    d = pd.DataFrame([{"Product Variant ID": k, "Product Name": names[k], "Category": cat.get(k, "Unmapped"), "Status": cur.get(k, ""), "Units Sold": int(units.get(k, 0))} for k in names.index])
+    d["_blank"] = d["Status"] == ""
+    d = d.sort_values(["_blank", "Units Sold"], ascending=[False, False]).drop(columns="_blank")
+    notes = ["1. Set the Status column to Continue or Discontinue for each SKU. Leave it empty to keep it as it is (empty rows are listed first).",
+             "2. Do not change the Product Variant ID column; it is how rows are matched. Category and Units Sold are for reference and are ignored on upload.",
+             "3. Save the file and upload it with the Upload Con/Dis sheet button on the Inventory tab. Only SKUs with a Status are changed."]
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+        d.to_excel(xw, sheet_name="Con-Dis", index=False)
+        ws = xw.sheets["Con-Dis"]
+        for col, w in zip("ABCDE", (38, 70, 20, 14, 12)):
+            ws.column_dimensions[col].width = w
+        ws.freeze_panes = "A2"
+        pd.DataFrame({"How to use": notes}).to_excel(xw, sheet_name="Instructions", index=False)
+        xw.sheets["Instructions"].column_dimensions["A"].width = 120
+    return buf.getvalue(), f"Zepto_con_dis_{datetime.date.today().isoformat()}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def growth_payload():
@@ -638,6 +662,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json(growth_payload())
             if route == "/api/template":
                 return self._file(*template("inventory" if q.get("kind", ["ads"])[0] == "inventory" else "ads"))
+            if route == "/api/listing/export":
+                return self._file(*export_listing())
             if route == "/api/master/export":
                 return self._file(*export_master("csv" if q.get("fmt", ["xlsx"])[0] == "csv" else "xlsx"))
             if route == "/api/export":
