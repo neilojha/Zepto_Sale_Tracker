@@ -23,6 +23,7 @@ ADS_COLS = ["date", "sku_id", "product_name", "campaign", "spend", "sales", "rep
 ADS_NUM = ("spend", "sales", "reported_roas", "impressions", "clicks", "orders", "atc")
 INV_COLS = ["date", "sku_id", "product_name", "location", "stock", "inbound"]
 INV_NUM = ("stock", "inbound")
+LISTING_COLS = ["sku_id", "product_name", "status", "updated"]
 ACT_COLS = ["id", "week_start", "sku_id", "product_name", "issue_type", "root_cause", "proposed_action", "expected_impact",
             "owner", "due_date", "status", "actual_impact", "learning", "created"]
 
@@ -94,6 +95,7 @@ class CsvStore:
     def __init__(self, root):
         d = os.environ.get("DATA_DIR") or os.path.join(root, "data")
         self.ads_f, self.inv_f, self.act_f = (os.path.join(d, n) for n in ("ads_all.csv", "inventory_all.csv", "actions.csv"))
+        self.listing_f = os.path.join(d, "listing.csv")
         self.sales, self.master_f, self.hist_f = (os.path.join(d, n) for n in ("sales_all.csv", "master_prices.csv", "monthly_history.csv"))
         self.log_f, self.backups = os.path.join(d, "mapping_log.csv"), os.path.join(d, "backups")
         self.lock = threading.Lock()
@@ -173,6 +175,17 @@ class CsvStore:
     def merge_inventory(self, new):
         return self._merge_dated(self.inv_f, INV_COLS, INV_NUM, new)
 
+    def listing(self):
+        return self._tbl(self.listing_f, LISTING_COLS)
+
+    def merge_listing(self, new):
+        """Continue / Discontinue status per SKU. Uploaded SKUs overwrite their old status; the rest are kept."""
+        new = _shape(new.copy(), LISTING_COLS)
+        with self.lock:
+            kept = self.listing()
+            kept = kept[~kept["sku_id"].isin(set(new["sku_id"]))]
+            self._atomic(pd.concat([kept, new], ignore_index=True), self.listing_f)
+
     def actions(self):
         return self._tbl(self.act_f, ACT_COLS)
 
@@ -217,6 +230,7 @@ class MongoStore:
         self.db.ads.create_index([("date", 1), ("sku_id", 1)])
         self.db.inventory.create_index([("date", 1), ("sku_id", 1)])
         self.db.actions.create_index([("id", 1)], unique=True)
+        self.db.listing.create_index([("sku_id", 1)], unique=True)
 
     def ping(self):
         self.db.command("ping")
@@ -298,6 +312,14 @@ class MongoStore:
 
     def merge_inventory(self, new):
         return self._merge_dated(self.db.inventory, INV_COLS, INV_NUM, new)
+
+    def listing(self):
+        return self._rows(self.db.listing, LISTING_COLS)
+
+    def merge_listing(self, new):
+        new = _shape(new.copy(), LISTING_COLS)
+        with self.lock:
+            _upsert_many(self.db.listing, [({"sku_id": r["sku_id"]}, {c: r[c] for c in LISTING_COLS}) for r in new.to_dict("records")], replace=True)
 
     def actions(self):
         return self._rows(self.db.actions, ACT_COLS)

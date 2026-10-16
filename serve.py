@@ -5,7 +5,7 @@ Run live:               set MONGODB_URI and DASHBOARD_PASSWORD, and the host set
 """
 import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid
 import pandas as pd
-from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS
+from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STORE = make_store(ROOT)
@@ -486,6 +486,40 @@ def upload_performance(raw, default_date=None):
     return dict(out, unmatched_count=len(unmatched), unmatched=unmatched[:8])
 
 
+LISTING_ALIASES = {"sku_id": ["productvariantid"] + SKU_NAMES, "product_name": ["productname", "skuname", "name"], "status": ["status", "listingstatus"]}
+
+
+def upload_listing(raw):
+    """Continue / Discontinue sheet (any tab layout: every row carries its own Status). Matched to SKUs by Product Variant ID."""
+    if raw[:2] == b"PK":
+        sheets = list(pd.read_excel(io.BytesIO(raw), sheet_name=None, header=None, dtype=object).values())
+    else:
+        sheets = [_read_any(raw)]
+    parts = []
+    for sh in sheets:
+        try:
+            parts.append(_map_columns(sh, LISTING_ALIASES, ("sku_id", "status"), "listing"))
+        except ValueError:
+            continue
+    if not parts:
+        raise ValueError("No tab has a Product Variant ID and a Status column. Columns needed: Product Variant ID, Product Name, Status (Continue or Discontinue).")
+    df = pd.concat(parts, ignore_index=True)
+    if "product_name" not in df.columns:
+        df["product_name"] = ""
+    df["sku_id"] = df["sku_id"].map(_sid)
+    st = df["status"].astype(str).str.strip().str.lower()
+    df["status"] = st.map(lambda x: "Discontinue" if x.startswith("disc") else "Continue" if x.startswith("cont") else "")
+    df = df[(df["sku_id"] != "") & (df["status"] != "")].drop_duplicates("sku_id", keep="last")
+    if not len(df):
+        raise ValueError("No rows with a SKU ID and a Status of Continue or Discontinue were found.")
+    df["updated"] = datetime.date.today().isoformat()
+    STORE.merge_listing(df[LISTING_COLS])
+    known = set(STORE.facts().names.index) | set(STORE.master()["sku_id"])
+    unmatched = [n or k for k, n in zip(df["sku_id"], df["product_name"].fillna("")) if k not in known]
+    return dict(rows=len(df), cont=int((df["status"] == "Continue").sum()), disc=int((df["status"] == "Discontinue").sum()),
+                unmatched_count=len(unmatched), unmatched=unmatched[:8])
+
+
 def growth_payload():
     """Advertising rows, the latest stock snapshot (plus stock history per SKU) and the action tracker."""
     a, inv = STORE.ads(), STORE.inventory()
@@ -500,7 +534,7 @@ def growth_payload():
         hist = {k: [float(x) for x in row] for k, row in piv.iterrows()}
     return dict(ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
                       round(float(r.clicks), 2), round(float(r.orders), 3), "s" if r.level == "sku" else "c"] for r in a.itertuples()], adsStatus=status,
-                invDates=dates, invLatest=latest, invHist=hist, actions=STORE.actions().to_dict("records"))
+                invDates=dates, invLatest=latest, invHist=hist, listing={r.sku_id: r.status for r in STORE.listing().itertuples()}, actions=STORE.actions().to_dict("records"))
 
 
 ACTION_STATUS = ("Open", "In Progress", "Blocked", "Completed")
@@ -618,7 +652,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not self.authorized():
             return
         route = self.path.split("?")[0]
-        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/performance/upload", "/api/actions"):
+        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/performance/upload", "/api/listing/upload", "/api/actions"):
             return self._json({"error": "not found"}, 404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -636,6 +670,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if route == "/api/performance/upload":
                 dq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("date", [""])[0]
                 return self._json({"ok": True, **upload_performance(raw, dq or None)})
+            if route == "/api/listing/upload":
+                return self._json({"ok": True, **upload_listing(raw)})
             if route == "/api/actions":
                 b = json.loads(raw)
                 if b.get("action") == "delete":

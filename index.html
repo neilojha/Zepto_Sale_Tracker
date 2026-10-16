@@ -246,12 +246,12 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <section style="margin-top:16px"><h2>Upload an inventory snapshot</h2>
     <div class="note">Sellable stock by SKU and location: SKU ID, Location, Sellable Stock, Inbound Units, and a Snapshot Date if the file has one. Each upload is kept as its own snapshot so you can look back at stockouts. Sellable stock must be units available for sale, not total physical stock.</div>
     <div class="tool" style="margin:0"><label>Snapshot date (used when the file has no date) <input type="date" id="invDate" aria-label="Snapshot date"></label><label class="btn" for="invFile">Choose stock file (.csv or .xlsx)</label><input id="invFile" type="file" accept=".csv,.xlsx" hidden><a class="btn" href="/api/template?kind=inventory">Download template</a></div>
-    <div class="tool" style="margin:8px 0 0"><label class="btn" for="ppFile">Upload product performance report (.csv)</label><input id="ppFile" type="file" accept=".csv" hidden><span class="note">Zepto's Product Performance download (Product Name, Stock on Hand, ...). Products are matched to your SKUs by name and Stock on Hand becomes the snapshot. The date is the Snapshot date above, or the date in the file name if that is empty.</span></div>
+    <div class="tool" style="margin:8px 0 0"><label class="btn" for="ppFile">Upload product performance report (.csv)</label><input id="ppFile" type="file" accept=".csv" hidden><label class="btn" for="clFile">Upload Con/Dis sheet (.xlsx)</label><input id="clFile" type="file" accept=".xlsx,.csv" hidden><span class="note">Con/Dis sheet: Product Variant ID, Product Name, Status (Continue or Discontinue), one tab or several. SKUs not in the sheet show n/a. Zepto's Product Performance download (Product Name, Stock on Hand, ...). Products are matched to your SKUs by name and Stock on Hand becomes the snapshot. The date is the Snapshot date above, or the date in the file name if that is empty.</span></div>
     <div class="note" id="invMsg" role="status" style="margin-top:8px"></div></section>
   <div class="kpis" id="invKpis"></div>
   <div class="grid">
     <section class="wide"><h2>Lowest days of cover</h2><div class="note" id="invCoverNote"></div><div class="chart"><canvas id="invCoverC" role="img" aria-label="Days of cover for the lowest SKUs"></canvas></div></section>
-    <section class="wide"><h2>Stock by SKU</h2><div class="tool" style="margin:0 0 6px"><input type="search" id="invQ" placeholder="Search SKU name" aria-label="Search SKU"><select id="invCat" aria-label="Category"></select><select id="invStat" aria-label="Stock status"><option value="">All stock statuses</option><option>Out of stock</option><option>Low stock</option><option>OK</option><option>Overstock</option><option>No sales</option><option>Not in snapshot</option></select></div><div class="tscroll" id="invTable"></div></section>
+    <section class="wide"><h2>Stock by SKU</h2><div class="tool" style="margin:0 0 6px"><input type="search" id="invQ" placeholder="Search SKU name" aria-label="Search SKU"><select id="invCat" aria-label="Category"></select><select id="invLst" aria-label="Con/Dis"><option value="">All Con/Dis</option><option value="Continue">Con</option><option value="Discontinue">Dis</option><option value="none">Not in sheet</option></select><select id="invStat" aria-label="Stock status"><option value="">All stock statuses</option><option>Out of stock</option><option>Low stock</option><option>OK</option><option>Overstock</option><option>No sales</option><option>Not in snapshot</option></select></div><div class="tscroll" id="invTable"></div></section>
     <section><h2>Stock by location</h2><div class="tscroll" id="invLoc"></div></section>
     <section><h2>One SKU over time</h2><div class="tool" style="margin:0 0 6px"><select id="invSku" aria-label="SKU"></select></div><div class="note" id="invSkuNote"></div><div class="chart"><canvas id="invHistC" role="img" aria-label="Stock history for the chosen SKU"></canvas></div><div class="tscroll" id="invSkuLoc" style="margin-top:8px"></div></section>
   </div>
@@ -312,6 +312,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
       <div class="tool" style="margin:6px 0 4px"><span>Quick pick</span><div class="chips" id="cmpPresets"><button type="button" data-k="7">Last 7 vs previous 7</button><button type="button" data-k="14">Last 14 vs previous 14</button><button type="button" data-k="30">Last 30 vs previous 30</button></div></div>
       <div class="tool" style="margin:6px 0 4px"><input type="search" id="tQ" placeholder="Search SKU name" aria-label="Search SKU">
         <select id="tCat" aria-label="Category"></select>
+        <select id="tLst" aria-label="Con/Dis"><option value="">All Con/Dis</option><option value="Continue">Con</option><option value="Discontinue">Dis</option><option value="none">Not in sheet</option></select>
         <select id="tStat" aria-label="Status"><option value="">All statuses</option><option value="rise">Rising</option><option value="slip">Slipping</option><option value="flat">Steady</option><option value="new">New</option><option value="stopped">Stopped</option><option value="low">Low volume</option></select>
         <select id="tSort" aria-label="Sort by"><option value="growth_desc">Highest growth first</option><option value="growth_asc">Lowest growth first</option><option value="gain">Biggest gain (change)</option><option value="drop">Biggest drop (change)</option><option value="qty_gain">Biggest qty gain (delta)</option><option value="qty_drop">Biggest qty drop (delta)</option><option value="qty_now">Highest qty now</option><option value="drr_now">Highest DRR now</option><option value="drr_before">Highest DRR before</option><option value="qty_before">Highest qty before</option><option value="" hidden>Sorted by column heading</option><option value="name">SKU name A to Z</option></select>
         <button class="btn" id="dlSkus" type="button">Download (CSV)</button></div>
@@ -414,7 +415,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
-let DATA,days,T,dayV,dayQ,histIds,S=0,E=0,R=7,K=30,TAB="overview",SORT={k:"gPct",d:-1},BASIS="lp",dayG,RAW,RANGE={mode:"all"},FROM,TO,LO=0,HI=0,BAUOPT="other",BAUMEAS="avg",BAUSORT="size",MAPVIEW="sales",EDITS={},GROW={ads:[],invDates:[],invLatest:[],invHist:{},actions:[]},PA=null,PB=null,PRESET=7,TCAT="",TSTAT="",TQ="";
+let DATA,days,T,dayV,dayQ,histIds,S=0,E=0,R=7,K=30,TAB="overview",SORT={k:"gPct",d:-1},BASIS="lp",dayG,RAW,RANGE={mode:"all"},FROM,TO,LO=0,HI=0,BAUOPT="other",BAUMEAS="avg",BAUSORT="size",MAPVIEW="sales",EDITS={},GROW={ads:[],invDates:[],invLatest:[],invHist:{},listing:{},actions:[]},PA=null,PB=null,PRESET=7,TCAT="",TSTAT="",TLST="",TQ="";
 const $=id=>document.getElementById(id);
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const inr=n=>"₹"+Math.round(n).toLocaleString("en-IN");
@@ -687,6 +688,9 @@ function drawSkus(){
 // All SKUs table: period A is compared with period B. Both are picked here and do not depend on the Dates filter.
 const isPlant=c=>/^plants?($|[\s\-–:])/i.test(c);
 const catMatch=(c,f)=>!f||(f==="@plant"?isPlant(c):f==="@nonplant"?!isPlant(c):f.startsWith("cat:")?c===f.slice(4):c===f);
+const LIST_CHIP={Continue:'<span class="chip rise">Con</span>',Discontinue:'<span class="chip slip">Dis</span>'};
+const lstMatch=(v,f)=>!f||(f==="none"?!v:v===f);
+const listChip=id=>LIST_CHIP[(GROW.listing||{})[id]]||'<span class="note">n/a</span>';
 const drr=x=>x>=100?num(x):(Math.round(x*10)/10).toLocaleString("en-IN");
 const idxIn=(f,t2)=>{if(f>t2)[f,t2]=[t2,f];return RAW.days.map((d,i)=>d>=f&&d<=t2?i:-1).filter(i=>i>=0)};
 function presetPeriods(k){const n=RAW.days.length;k=Math.max(1,Math.min(k,Math.floor(n/2)||1));return{a:[RAW.days[n-k],RAW.days[n-1]],b:[RAW.days[Math.max(0,n-2*k)],RAW.days[Math.max(0,n-k-1)]]}}
@@ -712,7 +716,7 @@ function sparkP(vals,aR,bR,color){
 }
 function totalRow(rows,cols,qtyView,nA,nB,sg,sgn){
   const S=k=>rows.reduce((a,r)=>a+r[k],0),qA=S("qA"),qB=S("qB"),sPD=S("sPD"),cPD=S("cPD"),g=cPD>0?(sPD-cPD)/cPD*100:null,qg=qB>0?((qA/nA)-(qB/nB))/(qB/nB)*100:null;
-  return`<tfoot><tr class="tot"><td class="n">Total, ${rows.length} SKU${rows.length>1?"s":""}</td><td class="l"></td><td>${drr(qB/nB)}</td><td>${drr(qA/nA)}</td><td>${rows.some(r=>r.soh!=null)?num(rows.reduce((a,r)=>a+(r.soh||0),0)):"n/a"}</td><td>${num(qB)}</td><td>${num(qA)}</td><td>${sgn(qA-qB)}</td>${qtyView?"":`<td>${qg==null?"n/a":chgHtml(qg)}</td>`}<td>${g==null?"n/a":chgHtml(g)}</td><td>${sg(S("gAbs"))}</td><td></td><td></td></tr></tfoot>`;
+  return`<tfoot><tr class="tot"><td class="n">Total, ${rows.length} SKU${rows.length>1?"s":""}</td><td class="l"></td><td>${drr(qB/nB)}</td><td>${drr(qA/nA)}</td><td>${rows.some(r=>r.soh!=null)?num(rows.reduce((a,r)=>a+(r.soh||0),0)):"n/a"}</td><td></td><td>${num(qB)}</td><td>${num(qA)}</td><td>${sgn(qA-qB)}</td>${qtyView?"":`<td>${qg==null?"n/a":chgHtml(qg)}</td>`}<td>${g==null?"n/a":chgHtml(g)}</td><td>${sg(S("gAbs"))}</td><td></td><td></td></tr></tfoot>`;
 }
 function drawAllTable(){
   loadPeriods();
@@ -726,7 +730,7 @@ function drawAllTable(){
     cs.innerHTML=opt("","All SKUs")+opt("@plant","Plant (all)")+(plantCats.length>1?`<optgroup label="Plant, by category">${plantCats.map(c=>opt("cat:"+c,c)).join("")}</optgroup>`:"")+
       opt("@nonplant","Non-plant (everything except Plant)")+`<optgroup label="Non-plant, by category">${otherCats.map(c=>opt("cat:"+c,c==="Unmapped"?"Unmapped (no category yet)":c)).join("")}</optgroup>`;
   }
-  cs.value=TCAT;$("tStat").value=TSTAT;$("tQ").value=TQ;
+  cs.value=TCAT;$("tStat").value=TSTAT;$("tLst").value=TLST;$("tQ").value=TQ;
   const key=Object.keys(TSORTS).find(k=>TSORTS[k].k===SORT.k&&TSORTS[k].d===SORT.d);$("tSort").value=key||"";
   const ia=idxIn(PA[0],PA[1]),ib=idxIn(PB[0],PB[1]),nA=ia.length,nB=ib.length;
   const rt=(r)=>nB?`${lblR(r[0])}${r.length>1?" to "+lblR(r[r.length-1]):""}`:"no days";
@@ -741,21 +745,21 @@ function drawAllTable(){
     const qA=ia.reduce((x,i)=>x+s.q[i],0),qB=ib.reduce((x,i)=>x+s.q[i],0),units=qA+qB,st=statusOf(sPD,cPD,units);
     const qG=st==="none"||st==="low"?null:qB<=0?(qA>0?1e6:null):((qA/nA)-(qB/nB))/(qB/nB)*100;
     const g=st==="none"||st==="low"?null:cPD<=0?1e6:(sPD-cPD)/cPD*100; // low volume: too few units for a meaningful %
-    return{name:s.name,cat:s.cat,sPD,cPD,st,gPct:g,gAbs:(sPD-cPD)*nA,qA,qB,qD:qA-qB,qG,dA:qA/nA,dB:qB/nB,soh:stockBy[s.id]??null,v:v.slice(w0,end+1)};
+    return{id:s.id,lst:(GROW.listing||{})[s.id]||"",name:s.name,cat:s.cat,sPD,cPD,st,gPct:g,gAbs:(sPD-cPD)*nA,qA,qB,qD:qA-qB,qG,dA:qA/nA,dB:qB/nB,soh:stockBy[s.id]??null,v:v.slice(w0,end+1)};
   }).filter(r=>r.st!=="none");
   const total=rows.length,q=TQ.trim().toLowerCase();
-  rows=rows.filter(r=>catMatch(r.cat,TCAT)&&(!TSTAT||r.st===TSTAT)&&(!q||r.name.toLowerCase().includes(q)));
+  rows=rows.filter(r=>catMatch(r.cat,TCAT)&&(!TSTAT||r.st===TSTAT)&&lstMatch(r.lst,TLST)&&(!q||r.name.toLowerCase().includes(q)));
   rows.sort((a,b)=>{const x=a[SORT.k],y=b[SORT.k];if(x==null)return 1;if(y==null)return-1;return(typeof x==="string"?x.localeCompare(y):x-y)*SORT.d});
   const up=rows.filter(r=>r.st==="rise"||r.st==="new").length,dn=rows.filter(r=>r.st==="slip"||r.st==="stopped").length;
   $("allNote").textContent+=` Showing ${rows.length} of ${total} SKUs: ${up} rising or new, ${dn} slipping or stopped.`;
   const sg=x=>`<span class="${cc(x)}">${x>=0?"+":"−"}${fv(Math.abs(x))}</span>`;
   const qtyView=BASIS==="qty";
-  const cols=[["name","SKU",1],["cat","Category",1],["dB","DRR before"],["dA","DRR now"],["soh","SOH"],["qB","Qty before"],["qA","Qty now"],["qD","Qty delta"],...(qtyView?[]:[["qG","Qty %"]]),["gPct","Growth"],["gAbs","Change"]];
+  const cols=[["name","SKU",1],["cat","Category",1],["dB","DRR before"],["dA","DRR now"],["soh","SOH"],["lst","Con/Dis",1],["qB","Qty before"],["qA","Qty now"],["qD","Qty delta"],...(qtyView?[]:[["qG","Qty %"]]),["gPct","Growth"],["gAbs","Change"]];
   const sgn=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${num(Math.abs(x))}</span>`;
-  const qcells=r=>`<td>${drr(r.dB)}</td><td>${drr(r.dA)}</td><td>${r.soh==null?"n/a":num(r.soh)}</td><td>${num(r.qB)}</td><td>${num(r.qA)}</td><td>${sgn(r.qD)}</td>${qtyView?"":`<td>${r.qG==null?"n/a":r.qG>=1e6?'<span class="chg pos">new</span>':chgHtml(r.qG)}</td>`}`;
+  const qcells=r=>`<td>${drr(r.dB)}</td><td>${drr(r.dA)}</td><td>${r.soh==null?"n/a":num(r.soh)}</td><td class="l">${listChip(r.id)}</td><td>${num(r.qB)}</td><td>${num(r.qA)}</td><td>${sgn(r.qD)}</td>${qtyView?"":`<td>${r.qG==null?"n/a":r.qG>=1e6?'<span class="chg pos">new</span>':chgHtml(r.qG)}</td>`}`;
   $("allSku").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" aria-sort="${SORT.k===k[0]?(SORT.d>0?"ascending":"descending"):"none"}">${k[1]}${SORT.k===k[0]?(SORT.d>0?" ▲":" ▼"):""}</th>`).join("")}<th>Trend</th><th>Status</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat)}</span></td>${qcells(r)}<td title="A: ${fvd(r.sPD)} per day, B: ${fvd(r.cPD)} per day">${r.gPct==null?"n/a":r.gPct>=1e6?'<span class="chg pos">new</span>':chgHtml(r.gPct)}</td><td>${sg(r.gAbs)}</td><td>${sparkP(r.v,aR,bR,r.st==="slip"||r.st==="stopped"?css("--bad"):r.st==="rise"||r.st==="new"?css("--good"):css("--muted"))}</td><td>${STATUS_CHIP[r.st]}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+2}">No SKUs match these filters.</td></tr>`}</tbody>${rows.length?totalRow(rows,cols,qtyView,nA,nB,sg,sgn):""}</table>`;
   window.__skuCsv=()=>{const qq=v=>`"${String(v).replace(/"/g,'""')}"`;
-    return"\ufeff"+["SKU,Category,DRR before,DRR now,SOH,Qty before,Qty now,Qty delta,Qty %,Period A per day,Period B per day,Growth %,Change over period A,Status",...rows.map(r=>[qq(r.name),qq(r.cat),r.dB.toFixed(2),r.dA.toFixed(2),r.soh==null?"":r.soh,r.qB,r.qA,r.qD,r.qG==null?"":r.qG>=1e6?"new":r.qG.toFixed(1),r.sPD.toFixed(2),r.cPD.toFixed(2),r.gPct==null?"":r.gPct>=1e6?"new":r.gPct.toFixed(1),r.gAbs.toFixed(2),r.st].join(","))].join("\n")};
+    return"\ufeff"+["SKU,Category,DRR before,DRR now,SOH,Con/Dis,Qty before,Qty now,Qty delta,Qty %,Period A per day,Period B per day,Growth %,Change over period A,Status",...rows.map(r=>[qq(r.name),qq(r.cat),r.dB.toFixed(2),r.dA.toFixed(2),r.soh==null?"":r.soh,r.lst==="Continue"?"Con":r.lst==="Discontinue"?"Dis":"",r.qB,r.qA,r.qD,r.qG==null?"":r.qG>=1e6?"new":r.qG.toFixed(1),r.sPD.toFixed(2),r.cPD.toFixed(2),r.gPct==null?"":r.gPct>=1e6?"new":r.gPct.toFixed(1),r.gAbs.toFixed(2),r.st].join(","))].join("\n")};
   document.querySelectorAll("#allSku th[data-k]").forEach(th=>{
     const go=()=>{const k=th.dataset.k;SORT=SORT.k===k?{k,d:-SORT.d}:{k,d:k==="name"||k==="cat"?1:-1};drawAllTable()};
     th.onclick=go;th.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}};
@@ -1275,12 +1279,13 @@ function drawSa(){
 async function uploadGrowth(kind,file){
   const msg=$(kind==="ads"?"adsMsg":"invMsg");msg.style.color="";msg.textContent="Uploading "+file.name+"...";
   const fileDate=(file.name.match(/(\d{4}-\d{2}-\d{2})/)||[])[1]||"";
-  const url=kind==="ads"?"/api/ads/upload?from="+encodeURIComponent($("adsFrom").value||"")+"&to="+encodeURIComponent($("adsTo").value||""):kind==="perf"?"/api/performance/upload?date="+encodeURIComponent($("invDate").value||fileDate):"/api/inventory/upload?date="+encodeURIComponent($("invDate").value||"");
+  const url=kind==="ads"?"/api/ads/upload?from="+encodeURIComponent($("adsFrom").value||"")+"&to="+encodeURIComponent($("adsTo").value||""):kind==="cl"?"/api/listing/upload":kind==="perf"?"/api/performance/upload?date="+encodeURIComponent($("invDate").value||fileDate):"/api/inventory/upload?date="+encodeURIComponent($("invDate").value||"");
   try{
     const r=await fetch(url,{method:"POST",body:await file.arrayBuffer()}),j=await r.json();
     if(!j.ok)throw new Error(j.error);
     await loadGrowth();draw();
     const m2=$(kind==="ads"?"adsMsg":"invMsg");
+    if(kind==="cl"){m2.innerHTML=`Listing status saved for ${num(j.rows)} SKUs: ${j.cont} Continue, ${j.disc} Discontinue.${j.unmatched_count?` <b style="color:var(--bad)">${j.unmatched_count} in the sheet have no sales yet (for example ${j.unmatched.slice(0,3).map(esc).join("; ")}).</b>`:""}`;return}
     if(kind==="perf"){m2.innerHTML=`Stock on hand loaded for ${j.dates.map(fd).join(", ")}: ${num(j.skus)} SKU${j.skus>1?"s":""} matched.${j.unmatched_count?` <b style="color:var(--bad)">${j.unmatched_count} product${j.unmatched_count>1?"s":""} in the file did not match a SKU (for example ${j.unmatched.slice(0,3).map(esc).join("; ")}).</b>`:' <span style="color:var(--good)">Every product matched.</span>'} A blank Stock on Hand counts as 0.`;return}
     m2.innerHTML=`Added ${num(j.rows)} rows for ${j.dates.length} date${j.dates.length>1?"s":""} (${j.dates.slice(0,4).map(fd).join(", ")}${j.dates.length>4?"...":""}) ${j.level==="campaign"?"":`covering ${j.skus} SKU${j.skus>1?"s":""}. `}${j.ignored?j.ignored+" row"+(j.ignored>1?"s":"")+" ignored for an unreadable date. ":""}${j.level==="campaign"?`This report has campaign totals only: each of the ${j.campaigns} campaigns was spread evenly over its ${j.spread_days||"reported"} days. It has no SKU IDs, so ROAS by SKU needs a SKU-level report.`:j.unmatched_count?`<b style="color:var(--bad)">${j.unmatched_count} SKU ID${j.unmatched_count>1?"s":""} do not match your sales SKUs (for example ${j.unmatched.slice(0,3).map(esc).join(", ")}). Make sure the file uses Zepto SKU IDs; unmatched rows are kept but not shown against any SKU.</b>`:'<span style="color:var(--good)">Every SKU ID matches.</span>'}`;
   }catch(e){msg.style.color="var(--bad)";msg.textContent="Could not upload: "+e.message}
@@ -1311,7 +1316,7 @@ function drawAds(){
 }
 
 /* ---------- Inventory tab ---------- */
-let IV={q:"",cat:"",stat:"",sku:""};
+let IV={q:"",cat:"",stat:"",lst:"",sku:""};
 function stockStatus(r){
   if(r.stock==null)return r.cur>0||r.prev>0?"Not in snapshot":"";
   if(r.stock===0)return(r.cur>0||r.prev>0)?"Out of stock":"No sales";
@@ -1322,7 +1327,7 @@ const STK_CLS={"Not in snapshot":"flat","Out of stock":"slip","Low stock":"slip"
 function drawInv(){
   const A=analyze(),c=C();
   if(!$("invDate").value)$("invDate").value=new Date().toISOString().slice(0,10);
-  fillCatSelect($("invCat"),IV.cat);$("invQ").value=IV.q;$("invStat").value=IV.stat;
+  fillCatSelect($("invCat"),IV.cat);$("invQ").value=IV.q;$("invStat").value=IV.stat;$("invLst").value=IV.lst;
   if(!A.haveInv){$("invKpis").innerHTML="";["invTable","invLoc","invSkuLoc"].forEach(i=>$(i).innerHTML='<div class="note">No inventory snapshot yet. Upload one above.</div>');$("invCoverNote").textContent="";$("invSkuNote").textContent="";mk("invCoverC",{type:"bar",data:{labels:[],datasets:[]}});mk("invHistC",{type:"line",data:{labels:[],datasets:[]}});return}
   const rows=A.rows.map(r=>({...r,ss:stockStatus(r)})),withStock=rows.filter(r=>r.stock>0),latest=GROW.invDates[GROW.invDates.length-1];
   const cnt=s=>rows.filter(r=>r.ss===s).length;
@@ -1330,8 +1335,8 @@ function drawInv(){
   const lo=rows.filter(r=>r.stock!=null&&r.drr>0).sort((a,b)=>a.cover-b.cover).slice(0,20);
   $("invCoverNote").textContent=`The ${lo.length} selling SKUs with the least cover, from the ${fd(latest)} snapshot and the daily run rate of ${fd(A.cS)} to ${fd(A.end)}. Red is under ${CT.cover} days. This is stock across all locations, so one location can still be empty.`;
   mk("invCoverC",{type:"bar",data:{labels:lo.map(r=>short(r.name)),datasets:[{label:"Days of cover",data:lo.map(r=>r.cover),backgroundColor:lo.map(r=>r.cover<CT.cover?css("--bad"):css("--good")),borderRadius:3}]},options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>(Math.round(x.raw*10)/10)+" days · "+lo[x.dataIndex].stock+" units at "+(Math.round(lo[x.dataIndex].drr*10)/10)+"/day"}}},scales:{x:{grid:{display:false},ticks:{maxRotation:50,autoSkip:false,font:{size:10}}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
-  const q=IV.q.trim().toLowerCase(),shown=rows.filter(r=>(r.stock>0||r.ss==="Out of stock"||r.ss==="Not in snapshot")&&catMatch(r.cat,IV.cat)&&(!IV.stat||r.ss===IV.stat)&&(!q||r.name.toLowerCase().includes(q))).sort((a,b)=>(a.cover==null?1e9:a.cover)-(b.cover==null?1e9:b.cover));
-  $("invTable").innerHTML=`<table><thead><tr><th class="l">SKU</th><th class="l">Category</th><th>Sellable stock</th><th>Inbound</th><th>DRR</th><th>Days of cover</th><th>Sales share</th><th class="l">Stock status</th></tr></thead><tbody>${shown.length?shown.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</span></td><td>${num(r.stock)}</td><td>${num(r.inbound)}</td><td>${(Math.round(r.drr*10)/10).toLocaleString("en-IN")}</td><td>${covTxt(r)}</td><td>${r.share.toFixed(1)}%</td><td class="l"><span class="chip ${STK_CLS[r.ss]||"flat"}">${r.ss}</span></td></tr>`).join(""):'<tr><td class="n" colspan="8">No SKUs match.</td></tr>'}</tbody></table>`;
+  const q=IV.q.trim().toLowerCase(),shown=rows.filter(r=>(r.stock>0||r.ss==="Out of stock"||r.ss==="Not in snapshot")&&catMatch(r.cat,IV.cat)&&(!IV.stat||r.ss===IV.stat)&&lstMatch((GROW.listing||{})[r.id]||"",IV.lst)&&(!q||r.name.toLowerCase().includes(q))).sort((a,b)=>(a.cover==null?1e9:a.cover)-(b.cover==null?1e9:b.cover));
+  $("invTable").innerHTML=`<table><thead><tr><th class="l">SKU</th><th class="l">Category</th><th>Sellable stock</th><th>Inbound</th><th>DRR</th><th>Days of cover</th><th>Sales share</th><th class="l">Con/Dis</th><th class="l">Stock status</th></tr></thead><tbody>${shown.length?shown.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</span></td><td>${num(r.stock)}</td><td>${num(r.inbound)}</td><td>${(Math.round(r.drr*10)/10).toLocaleString("en-IN")}</td><td>${covTxt(r)}</td><td>${r.share.toFixed(1)}%</td><td class="l">${listChip(r.id)}</td><td class="l"><span class="chip ${STK_CLS[r.ss]||"flat"}">${r.ss}</span></td></tr>`).join(""):'<tr><td class="n" colspan="9">No SKUs match.</td></tr>'}</tbody></table>`;
   const byL={};GROW.invLatest.forEach(([sku,loc,st,ib])=>{const o=byL[loc]??={loc,st:0,ib:0,k:0};o.st+=st;o.ib+=ib;if(st>0)o.k++});
   $("invLoc").innerHTML=`<table><thead><tr><th class="l">Location</th><th>Sellable stock</th><th>SKUs in stock</th><th>Inbound</th></tr></thead><tbody>${Object.values(byL).sort((a,b)=>b.st-a.st).map(o=>`<tr><td class="l">${esc(o.loc)}</td><td>${num(o.st)}</td><td>${o.k}</td><td>${num(o.ib)}</td></tr>`).join("")}</tbody></table>`;
   // one SKU over time
@@ -1463,6 +1468,7 @@ $("dlCat").onclick=()=>{if(!window.__catCsv)return;const a=document.createElemen
 document.querySelectorAll("#cmpPresets button,#catPresets button").forEach(b=>b.onclick=()=>{const p=presetPeriods(+b.dataset.k);setPeriods(p.a,p.b,+b.dataset.k)});
 $("tQ").oninput=e=>{TQ=e.target.value;drawAllTable()};
 $("tCat").onchange=e=>{TCAT=e.target.value;drawAllTable()};
+$("tLst").onchange=e=>{TLST=e.target.value;drawAllTable()};
 $("tStat").onchange=e=>{TSTAT=e.target.value;drawAllTable()};
 $("tSort").onchange=e=>{SORT={...TSORTS[e.target.value]};drawAllTable()};
 $("dlSkus").onclick=()=>{if(!window.__skuCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__skuCsv()],{type:"text/csv"}));a.download=`SKU_growth_${PA[0]}_${PA[1]}_vs_${PB[0]}_${PB[1]}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
@@ -1493,9 +1499,11 @@ $("saSort").onchange=e=>{SA.sort=e.target.value;SA.k=null;drawSa()};
 $("saDl").onclick=()=>{if(!window.__saCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__saCsv()],{type:"text/csv"}));a.download=`SKU_analysis_${CT.end}_${CT.n}d.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $("adsFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("ads",f)};
 $("invFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("inv",f)};
+$("clFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("cl",f)};
 $("ppFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("perf",f)};
 $("invQ").oninput=e=>{IV.q=e.target.value;drawInv()};
 $("invCat").onchange=e=>{IV.cat=e.target.value;drawInv()};
+$("invLst").onchange=e=>{IV.lst=e.target.value;drawInv()};
 $("invStat").onchange=e=>{IV.stat=e.target.value;drawInv()};
 $("invSku").onchange=e=>{IV.sku=e.target.value;drawInv()};
 $("actNew").onclick=()=>{if($("actForm").hidden||ACTEDIT){fillActForm({});ACTEDIT=null;$("actFormTitle").textContent="Add action";$("actForm").hidden=false}else $("actForm").hidden=true};
