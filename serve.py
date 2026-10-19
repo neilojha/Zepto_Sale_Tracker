@@ -3,9 +3,9 @@
 Run on your computer:   python serve.py            (data in data/*.csv, open http://localhost:8935/)
 Run live:               set MONGODB_URI and DASHBOARD_PASSWORD, and the host sets PORT (data in MongoDB).
 """
-import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid
+import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid, math
 import pandas as pd
-from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS
+from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STORE = make_store(ROOT)
@@ -451,12 +451,27 @@ def upload_inventory(raw, default_date=None):
     return _upload_summary(df, STORE.merge_inventory(df), bad)
 
 
-PERF_ALIASES = {"product_name": ["productname", "product", "skuname", "name"], "stock": ["stockonhand", "soh"]}
+PERF_ALIASES = {"product_name": ["productname", "product", "skuname", "name"], "stock": ["stockonhand", "soh"],
+                "availability": ["availablestores", "availability", "storeavailability"], "view_to_order": ["viewtoorder", "conversion"],
+                "wow": ["weekonweekgrowth", "wowgrowth", "wow"], "mom": ["monthonmonthgrowth", "momgrowth", "mom"],
+                "contribution": ["salescontribution", "contribution"], "gmv": ["gmv"], "qty": ["quantitysold", "qtysold", "unitssold"]}
+PERF_METRICS = ("availability", "view_to_order", "wow", "mom", "contribution", "gmv", "qty")
+
+
+def _metric(x):
+    """A report figure as text, with thousands separators and % removed. Blank stays blank (no figure), not 0."""
+    x = str(x).replace(",", "").replace("%", "").replace("₹", "").strip()
+    try:
+        return x if math.isfinite(float(x)) else ""
+    except ValueError:
+        return ""
 
 
 def upload_performance(raw, default_date=None):
-    """Zepto's Product Performance report. It has no SKU ID, so each row is matched to a SKU by product name,
-    and Stock on Hand is stored as an all-locations inventory snapshot for the given date."""
+    """Zepto's Product Performance report. It has no SKU ID, so each row is matched to a SKU by product name.
+    Stock on Hand is stored as an all-locations inventory snapshot for the given date, and the other figures
+    (store availability, view to order, week on week and month on month growth, contribution, GMV, quantity)
+    are stored as that date's performance snapshot."""
     if not default_date:
         raise ValueError("Choose the snapshot date this report was downloaded for and upload again.")
     df = _map_columns(_read_any(raw), PERF_ALIASES, ("product_name", "stock"), "product performance")
@@ -478,12 +493,18 @@ def upload_performance(raw, default_date=None):
     df["sku_id"] = df["product_name"].map(resolve)
     unmatched = sorted(set(df.loc[df["sku_id"] == "", "product_name"].astype(str)))
     df = df[df["sku_id"] != ""].copy()
-    df["date"], df["location"] = default_date, "All locations"
-    df, bad = _finish(df, INV_COLS, ("stock", "inbound"), default_date)
     if not len(df):
         raise ValueError("No product in this file matched a SKU in your sales data. Check the Product Name column.")
-    out = _upload_summary(df, STORE.merge_inventory(df), bad)
-    return dict(out, unmatched_count=len(unmatched), unmatched=unmatched[:8])
+    df["date"], df["location"] = default_date, "All locations"
+    pf = df.copy()
+    for c in PERF_METRICS:
+        pf[c] = pf[c].map(_metric) if c in pf.columns else ""
+    pf["product_name"] = pf["product_name"].astype(str).str.strip()
+    found = [c for c in PERF_METRICS if c in df.columns]
+    inv, bad = _finish(df, INV_COLS, ("stock", "inbound"), default_date)
+    out = _upload_summary(inv, STORE.merge_inventory(inv), bad)
+    STORE.merge_perf(pf[PERF_COLS])
+    return dict(out, unmatched_count=len(unmatched), unmatched=unmatched[:8], metrics=found)
 
 
 LISTING_ALIASES = {"sku_id": ["productvariantid"] + SKU_NAMES, "product_name": ["productname", "skuname", "name"], "status": ["status", "listingstatus"]}
@@ -556,7 +577,12 @@ def growth_payload():
     if dates:
         piv = inv.groupby(["sku_id", "date"])["stock"].sum().unstack(fill_value=0).reindex(columns=dates, fill_value=0)
         hist = {k: [float(x) for x in row] for k, row in piv.iterrows()}
-    return dict(ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
+    pf = STORE.perf()
+    pdates = sorted(pf["date"].unique()) if len(pf) else []
+    num = lambda x: float(x) if _metric(x) else None
+    # latest Product Performance snapshot: sku_id -> [availability %, view to order, WoW %, MoM %, contribution %, GMV, qty]
+    perf = {r.sku_id: [num(getattr(r, c)) for c in PERF_METRICS] for r in pf[pf["date"] == pdates[-1]].itertuples()} if pdates else {}
+    return dict(perf=perf, perfDate=pdates[-1] if pdates else "", ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
                       round(float(r.clicks), 2), round(float(r.orders), 3), "s" if r.level == "sku" else "c"] for r in a.itertuples()], adsStatus=status,
                 invDates=dates, invLatest=latest, invHist=hist, listing={r.sku_id: r.status for r in STORE.listing().itertuples()}, actions=STORE.actions().to_dict("records"))
 

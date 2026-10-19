@@ -24,6 +24,8 @@ ADS_NUM = ("spend", "sales", "reported_roas", "impressions", "clicks", "orders",
 INV_COLS = ["date", "sku_id", "product_name", "location", "stock", "inbound"]
 INV_NUM = ("stock", "inbound")
 LISTING_COLS = ["sku_id", "product_name", "status", "updated"]
+# Zepto Product Performance metrics per SKU and snapshot date. Kept as text so a blank (no figure) stays blank, not 0.
+PERF_COLS = ["date", "sku_id", "product_name", "availability", "view_to_order", "wow", "mom", "contribution", "gmv", "qty"]
 ACT_COLS = ["id", "week_start", "sku_id", "product_name", "issue_type", "root_cause", "proposed_action", "expected_impact",
             "owner", "due_date", "status", "actual_impact", "learning", "created"]
 
@@ -95,7 +97,7 @@ class CsvStore:
     def __init__(self, root):
         d = os.environ.get("DATA_DIR") or os.path.join(root, "data")
         self.ads_f, self.inv_f, self.act_f = (os.path.join(d, n) for n in ("ads_all.csv", "inventory_all.csv", "actions.csv"))
-        self.listing_f = os.path.join(d, "listing.csv")
+        self.listing_f, self.perf_f = os.path.join(d, "listing.csv"), os.path.join(d, "perf_all.csv")
         self.sales, self.master_f, self.hist_f = (os.path.join(d, n) for n in ("sales_all.csv", "master_prices.csv", "monthly_history.csv"))
         self.log_f, self.backups = os.path.join(d, "mapping_log.csv"), os.path.join(d, "backups")
         self.lock = threading.Lock()
@@ -175,6 +177,12 @@ class CsvStore:
     def merge_inventory(self, new):
         return self._merge_dated(self.inv_f, INV_COLS, INV_NUM, new)
 
+    def perf(self):
+        return self._tbl(self.perf_f, PERF_COLS)
+
+    def merge_perf(self, new):
+        return self._merge_dated(self.perf_f, PERF_COLS, (), new)
+
     def listing(self):
         return self._tbl(self.listing_f, LISTING_COLS)
 
@@ -231,6 +239,7 @@ class MongoStore:
         self.db.inventory.create_index([("date", 1), ("sku_id", 1)])
         self.db.actions.create_index([("id", 1)], unique=True)
         self.db.listing.create_index([("sku_id", 1)], unique=True)
+        self.db.perf.create_index([("date", 1), ("sku_id", 1)])
 
     def ping(self):
         self.db.command("ping")
@@ -312,6 +321,12 @@ class MongoStore:
 
     def merge_inventory(self, new):
         return self._merge_dated(self.db.inventory, INV_COLS, INV_NUM, new)
+
+    def perf(self):
+        return self._rows(self.db.perf, PERF_COLS)
+
+    def merge_perf(self, new):
+        return self._merge_dated(self.db.perf, PERF_COLS, (), new)
 
     def listing(self):
         return self._rows(self.db.listing, LISTING_COLS)
