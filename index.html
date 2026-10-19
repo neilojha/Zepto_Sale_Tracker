@@ -237,7 +237,8 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <div class="grid">
     <section><h2 id="adsRoasTitle">ROAS by SKU</h2><div class="note" id="adsRoasNote"></div><div class="chart"><canvas id="adsRoas" role="img" aria-label="ROAS by SKU"></canvas></div></section>
     <section><h2>Spend and attributed sales by day</h2><div class="note" id="adsDailyNote"></div><div class="chart"><canvas id="adsDaily" role="img" aria-label="Daily ad spend and attributed sales"></canvas></div></section>
-    <section class="wide"><h2>By SKU</h2><div class="tscroll" id="adsSku"></div></section>
+    <section class="wide"><h2>By SKU: sales, stock and ads</h2><div class="note">One row per SKU for the current period: sales and stock from your sales and inventory data, spend, ROAS, CTR and clicks from the ads report. The trend line shows daily sales over the previous period (grey) and current period (magenta). Click a heading to sort.</div>
+      <div class="tool" style="margin:6px 0 4px"><label><input type="checkbox" id="adsAll"> Include SKUs with no ad spend</label><button class="btn" id="adsSkuDl" type="button">Download (CSV)</button></div><div class="tscroll" id="adsSku"></div></section>
     <section class="wide"><h2>By campaign</h2><div class="tscroll" id="adsCamp"></div></section>
   </div>
 </div>
@@ -1092,14 +1093,20 @@ function rootCause(o,haveInv,haveAds){
   if(o.pu>0&&o.cu<o.pu*0.9)return"Demand or visibility drop: check search and listing";
   return"Review";
 }
+// daily sales over the previous and current period, with the two periods marked, for the little trend line
+function trendOf(v,ci,pi){
+  if(!ci.length)return null;
+  const st=Math.max(0,(pi.length?pi[0]:ci[0])),en=ci[ci.length-1];
+  return{vals:v.slice(st,en+1),a:[ci[0]-st,en-st],b:pi.length?[pi[0]-st,pi[pi.length-1]-st]:null};
+}
 function analyze(){
   const n=CT.n,cS=addDays(CT.end,-(n-1)),pE=addDays(CT.end,-n),pS=addDays(CT.end,-(2*n-1));
   const ci=idxIn(cS,CT.end),pi=idxIn(pS,pE);
   const adsBy={};let tSp=0,tAs=0,pSp=0,pAs=0;
-  adsRows().forEach(([d,sku,camp,sp,sa])=>{
+  adsRows().forEach(([d,sku,camp,sp,sa,imp,clk,ord])=>{
     const cur=d>=cS&&d<=CT.end,prev=d>=pS&&d<=pE;if(!cur&&!prev)return;
-    const o=adsBy[sku]??={cs:0,ca:0,ps:0,pa:0};
-    if(cur){o.cs+=sp;o.ca+=sa;tSp+=sp;tAs+=sa}else{o.ps+=sp;o.pa+=sa;pSp+=sp;pAs+=sa}
+    const o=adsBy[sku]??={cs:0,ca:0,ps:0,pa:0,imp:0,clk:0,ord:0};
+    if(cur){o.cs+=sp;o.ca+=sa;o.imp+=imp||0;o.clk+=clk||0;o.ord+=ord||0;tSp+=sp;tAs+=sa}else{o.ps+=sp;o.pa+=sa;pSp+=sp;pAs+=sa}
   });
   const stock={},inb={},inSnap=new Set();GROW.invLatest.forEach(([sku,loc,st,ib])=>{stock[sku]=(stock[sku]||0)+st;inb[sku]=(inb[sku]||0)+ib;inSnap.add(sku)});
   const haveInv=GROW.invDates.length>0,haveAds=adsRows().length>0,hasSkuAds=adsRows().some(x=>adLvl(x)==="s");
@@ -1111,7 +1118,7 @@ function analyze(){
   });
   const rows=RAW.skus.map(s=>{
     const cur=ci.reduce((a,i)=>a+s.v[i],0),prev=pi.reduce((a,i)=>a+s.v[i],0),cu=ci.reduce((a,i)=>a+s.q[i],0),pu=pi.reduce((a,i)=>a+s.q[i],0);
-    const ad=adsBy[s.id]||{cs:0,ca:0,ps:0,pa:0},isNew=prev<=0&&cur>0,g=prev>0?(cur-prev)/prev*100:null;
+    const ad=adsBy[s.id]||{cs:0,ca:0,ps:0,pa:0,imp:0,clk:0,ord:0},isNew=prev<=0&&cur>0,g=prev>0?(cur-prev)/prev*100:null;
     const drr=cu/n,st=haveInv&&inSnap.has(s.id)?stock[s.id]:null,cover=st==null?null:drr>0?st/drr:null,roas=ad.cs>0?ad.ca/ad.cs:null,tgt=s.troas||CT.roas;
     const status=isNew?"New Product":cur<=0?"No Current Sales":(prev>0&&g>=CT.thr)?"Growing":(prev>0&&g<=-CT.thr)?"Declining":"Stable";
     const flags=[];
@@ -1120,7 +1127,7 @@ function analyze(){
     if(haveAds&&ad.cs>0&&ad.ca===0)flags.push("Ad spend, no sales");
     else if(haveAds&&roas!=null&&roas<tgt)flags.push("ROAS below target");
     if(s.utgt&&drr<s.utgt*0.8)flags.push("Below unit target");
-    const o={id:s.id,name:s.name,cat:s.cat,cur,prev,chg:cur-prev,g,isNew,cu,pu,spend:ad.cs,adSales:ad.ca,pSpend:ad.ps,roas,tgt,stock:st,inbound:inb[s.id]||0,drr,cover,status,flags,utgt:s.utgt,asp:cu>0?cur/cu:null,pasp:pu>0?prev/pu:null};
+    const o={id:s.id,name:s.name,cat:s.cat,cur,prev,chg:cur-prev,g,isNew,cu,pu,spend:ad.cs,adSales:ad.ca,pSpend:ad.ps,imp:ad.imp,clk:ad.clk,ord:ad.ord,ctr:ad.imp>0?ad.clk/ad.imp*100:null,cpc:ad.clk>0?ad.cs/ad.clk:null,tr:trendOf(s.v,ci,pi),roas,tgt,stock:st,inbound:inb[s.id]||0,drr,cover,status,flags,utgt:s.utgt,asp:cu>0?cur/cu:null,pasp:pu>0?prev/pu:null};
     o.cause=rootCause(o,haveInv,haveAds);return o;
   });
   const totCur=rows.reduce((a,r)=>a+r.cur,0),totPrev=rows.reduce((a,r)=>a+r.prev,0);
@@ -1292,6 +1299,19 @@ async function uploadGrowth(kind,file){
 }
 
 /* ---------- Ads tab ---------- */
+let AS={k:"spend",d:-1},ADSALL=false;
+const adsSkuRows=A=>A.rows.filter(r=>ADSALL?(r.cur>0||r.prev>0||r.stock>0||r.spend>0):(r.spend>0||r.adSales>0));
+function drawAdsSku(A){
+  if(!A.hasSkuAds){$("adsSku").innerHTML='<div class="note">The ad data loaded so far is campaign-level and has no SKU IDs, so ROAS by SKU is not available. Zepto\'s product-level ad report, with a SKU or product ID column, would fill this in.</div>';return}
+  $("adsAll").checked=ADSALL;
+  const rows=adsSkuRows(A);rows.sort((a,b)=>{const x=a[AS.k],y=b[AS.k];if(x==null)return 1;if(y==null)return-1;return(typeof x==="string"?x.localeCompare(y):x-y)*AS.d});
+  const cols=[["name","SKU",1],["cur","Sales (GMV)"],["g","Growth"],["cu","Units"],["stock","Stock"],["cover","Days of cover"],["spend","Spend"],["adSales","Attributed sales"],["roas","ROAS"],["ctr","CTR"],["clk","Clicks"],["imp","Impressions"],["ord","Ad orders"],["cpc","CPC"]];
+  const ns=v=>v==null?"n/a":v,sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0),tS=sum("spend"),tA=sum("adSales"),tI=sum("imp"),tC=sum("clk");
+  $("adsSku").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" style="cursor:pointer">${k[1]}${AS.k===k[0]?(AS.d>0?" ▲":" ▼"):""}</th>`).join("")}<th>Trend</th><th class="l">Flag</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td>${inr(r.cur)}</td><td>${gHtml(r)}</td><td>${num(r.cu)}</td><td>${r.stock==null?"n/a":num(r.stock)}</td><td>${covTxt(r)}</td><td>${inr(r.spend)}</td><td>${inr(r.adSales)}</td><td>${r.roas==null?"n/a":`<span class="${r.roas>=r.tgt?"pos":"neg"}">${r.roas.toFixed(2)}x</span>`}</td><td>${r.ctr==null?"n/a":r.ctr.toFixed(2)+"%"}</td><td>${num(r.clk)}</td><td>${num(r.imp)}</td><td>${num(r.ord)}</td><td>${r.cpc==null?"n/a":inr(r.cpc)}</td><td>${r.tr?sparkP(r.tr.vals,r.tr.a,r.tr.b,r.g!=null&&r.g<=-CT.thr?css("--bad"):r.g!=null&&r.g>=CT.thr?css("--good"):css("--muted")):""}</td><td class="l n">${flagsHtml(r.flags)}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+2}">No SKUs to show.</td></tr>`}</tbody>${rows.length?`<tfoot><tr class="tot"><td class="n">Total, ${rows.length} SKU${rows.length>1?"s":""}</td><td>${inr(sum("cur"))}</td><td></td><td>${num(sum("cu"))}</td><td></td><td></td><td>${inr(tS)}</td><td>${inr(tA)}</td><td>${tS>0?(tA/tS).toFixed(2)+"x":"n/a"}</td><td>${tI>0?(tC/tI*100).toFixed(2)+"%":"n/a"}</td><td>${num(tC)}</td><td>${num(tI)}</td><td>${num(sum("ord"))}</td><td>${tC>0?inr(tS/tC):"n/a"}</td><td></td><td></td></tr></tfoot>`:""}</table>`;
+  $("adsSku").querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;AS.d=AS.k===k?-AS.d:(k==="name"?1:-1);AS.k=k;drawAdsSku(analyze())});
+  window.__adsSkuCsv=()=>{const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+    return"\ufeff"+["SKU ID,SKU,Sales (GMV),Previous sales,Growth %,Units,Stock,DRR,Days of cover,Spend,Attributed sales,ROAS,CTR %,Clicks,Impressions,Ad orders,CPC",...rows.map(r=>[q(r.id),q(r.name),r.cur.toFixed(2),r.prev.toFixed(2),r.isNew?"new":r.g==null?"":r.g.toFixed(1),r.cu,r.stock==null?"":r.stock,r.drr.toFixed(2),r.cover==null?"":r.cover.toFixed(1),r.spend.toFixed(2),r.adSales.toFixed(2),r.roas==null?"":r.roas.toFixed(2),r.ctr==null?"":r.ctr.toFixed(2),r.clk,r.imp,r.ord,r.cpc==null?"":r.cpc.toFixed(2)].join(","))].join("\n")};
+}
 function drawAds(){
   const A=analyze(),c=C(),cs=A.camps,rows=adsRows();
   const spend=cs.reduce((a,x)=>a+x.cs,0),attr=cs.reduce((a,x)=>a+x.ca,0),imp=cs.reduce((a,x)=>a+x.imp,0),clk=cs.reduce((a,x)=>a+x.clk,0),ord=cs.reduce((a,x)=>a+x.ord,0),active=cs.filter(x=>x.status==="ACTIVE").length;
@@ -1309,8 +1329,7 @@ function drawAds(){
   const dts=[...new Set(rows.map(x=>x[0]))].sort(),dS=dts.map(d=>rows.filter(x=>x[0]===d).reduce((a,x)=>a+x[3],0)),dA=dts.map(d=>rows.filter(x=>x[0]===d).reduce((a,x)=>a+x[4],0));
   $("adsDailyNote").textContent=byCamp?"Totals only: each campaign report is spread evenly over the days it covers, so day-to-day swings are not real. Attributed sales are credited by the platform, not proven extra sales.":"Attributed sales are what the platform credits to ads, not proven extra sales.";
   mk("adsDaily",{type:"bar",data:{labels:dts.map(fd),datasets:[{label:"Ad spend",data:dS,backgroundColor:c[0],borderRadius:3,yAxisID:"y"},{type:"line",label:"Attributed sales",data:dA,borderColor:c[2],backgroundColor:c[2],borderWidth:2.5,pointRadius:2,tension:.25,yAxisID:"y2"}]},options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+inr(x.raw)}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>inr(v)}},y2:{position:"right",grid:{display:false},border:{display:false},ticks:{callback:v=>inr(v)}}}}});
-  const sk=A.rows.filter(r=>r.spend>0||r.adSales>0).sort((a,b)=>b.spend-a.spend),totS=sk.reduce((a,r)=>a+r.spend,0);
-  $("adsSku").innerHTML=A.hasSkuAds?`<table><thead><tr><th class="l">SKU</th><th>Spend</th><th>Share of spend</th><th>Attributed sales</th><th>ROAS</th><th>Target</th><th>Sales (GMV)</th><th class="l">Flag</th></tr></thead><tbody>${sk.map(r=>`<tr><td class="n">${esc(r.name)}</td><td>${inr(r.spend)}</td><td>${totS?(r.spend/totS*100).toFixed(1):0}%</td><td>${inr(r.adSales)}</td><td>${r.roas==null?"n/a":`<span class="${r.roas>=r.tgt?"pos":"neg"}">${r.roas.toFixed(2)}x</span>`}</td><td>${r.tgt}x</td><td>${inr(r.cur)}</td><td class="l n">${flagsHtml(r.flags.filter(f=>/Ad|ROAS/.test(f)))}</td></tr>`).join("")}</tbody></table>`:'<div class="note">The ad data loaded so far is campaign-level and has no SKU IDs, so ROAS by SKU is not available. Zepto\'s product-level ad report, with a SKU or product ID column, would fill this in.</div>';
+  drawAdsSku(A);
   const cl=[...cs].sort((a,b)=>b.cs-a.cs);
   $("adsCamp").innerHTML=cl.length?`<table><thead><tr><th class="l">Campaign</th><th class="l">Status</th><th>Spend</th><th>Share</th><th>Attributed sales</th><th>ROAS</th><th>Orders</th><th>Cost per order</th><th>Clicks</th><th>CPC</th><th>Impressions</th><th>CTR</th><th>Order rate</th><th>Spend vs previous</th></tr></thead><tbody>${cl.map(o=>`<tr><td class="n">${esc(o.n)}</td><td class="l">${o.status?`<span class="chip ${o.status==="ACTIVE"?"rise":"flat"}">${esc(o.status.charAt(0)+o.status.slice(1).toLowerCase())}</span>`:""}</td><td>${inr(o.cs)}</td><td>${spend?(o.cs/spend*100).toFixed(1):0}%</td><td>${inr(o.ca)}</td><td>${o.cs>0?`<span class="${o.ca/o.cs>=CT.roas?"pos":"neg"}">${(o.ca/o.cs).toFixed(2)}x</span>`:"n/a"}</td><td>${num(o.ord)}</td><td>${o.ord>0?inr(o.cs/o.ord):"n/a"}</td><td>${num(o.clk)}</td><td>${o.clk>0?inr(o.cs/o.clk):"n/a"}</td><td>${num(o.imp)}</td><td>${o.imp>0?(o.clk/o.imp*100).toFixed(2)+"%":"n/a"}</td><td>${o.clk>0?(o.ord/o.clk*100).toFixed(1)+"%":"n/a"}</td><td>${o.ps>0?pc(chg(o.cs,o.ps)):"n/a"}</td></tr>`).join("")}</tbody></table>`:'<div class="note">No campaign rows in this period.</div>';
 }
@@ -1471,6 +1490,8 @@ $("tCat").onchange=e=>{TCAT=e.target.value;drawAllTable()};
 $("tLst").onchange=e=>{TLST=e.target.value;drawAllTable()};
 $("tStat").onchange=e=>{TSTAT=e.target.value;drawAllTable()};
 $("tSort").onchange=e=>{SORT={...TSORTS[e.target.value]};drawAllTable()};
+$("adsAll").onchange=e=>{ADSALL=e.target.checked;drawAdsSku(analyze())};
+$("adsSkuDl").onclick=()=>{if(!window.__adsSkuCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__adsSkuCsv()],{type:"text/csv"}));a.download="SKU_sales_stock_ads.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $("dlSkus").onclick=()=>{if(!window.__skuCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__skuCsv()],{type:"text/csv"}));a.download=`SKU_growth_${PA[0]}_${PA[1]}_vs_${PB[0]}_${PB[1]}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 ["caFrom","caTo","cbFrom","cbTo"].forEach(id=>{$(id).onchange=()=>setPeriods([$("caFrom").value||PA[0],$("caTo").value||PA[1]],[$("cbFrom").value||PB[0],$("cbTo").value||PB[1]],0)});
 $("trQ").oninput=trSugg;$("trQ").onfocus=trSugg;
