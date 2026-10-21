@@ -583,11 +583,16 @@ function drawOverview(){
   const l7=sum(dayV,T-7,T-1),p7=sum(dayV,T-14,T-8),wow=T>=14?chg(l7,p7):null;
   const ms=months(),cur=ms[ms.length-1],prev=ms[ms.length-2],mom=cur&&prev?chg(cur.upd,prev.upd):null;
   const tot=sum(dayV,0,T-1),tq=sum(dayQ,0,T-1);
+  // Cumulative sales for the selected dates, compared with the same number of uploaded days just before them (from RAW).
+  const pLo=LO-T,prevTot=pLo>=0?RAW.skus.reduce((a,s)=>{const p=BASIS==="lp"?s.lp:BASIS==="sp"?s.sp:1;let t=0;
+    for(let i=pLo;i<LO;i++)t+=BASIS==="gmv"?s.v[i]:BASIS==="qty"?s.q[i]:(p?s.q[i]*p:0);return a+t},0):null;
+  const totSub=(prevTot!=null?`${chgHtml(chg(tot,prevTot))} vs the ${T} days before · `:`${T} day${T>1?"s":""} · `)+
+    (BASIS==="qty"?`${num(tq/T)} units per day`:`${num(tq)} units · ${inr(tq?tot/tq:0)} per unit`);
   $("ovKpis").innerHTML=
+    kpi("Total sales, "+lbl(0)+(T>1?" – "+lbl(last):""),fv(tot),totSub)+
     kpi("Latest day, "+lbl(last),fv(dayV[last]),`${chgHtml(dod)} vs ${lbl(last-1)}`)+
     kpi("Last 7 days",fv(l7),`${chgHtml(wow)} vs the 7 days before`)+
-    kpi("Units per day, "+(cur?cur.name:""),cur?num(cur.upd):"n/a",`${chgHtml(mom)} vs ${prev?prev.name:"n/a"}${cur&&cur.part?" (month to date)":""}`)+
-    kpi("All uploaded days",fv(tot),BASIS==="qty"?`${num(tq/T)} units per day`:`${num(tq)} units · ${inr(tot/tq)} per unit`);
+    kpi("Units per day, "+(cur?cur.name:""),cur?num(cur.upd):"n/a",`${chgHtml(mom)} vs ${prev?prev.name:"n/a"}${cur&&cur.part?" (month to date)":""}`);
   const spD=Array(T).fill(0),lpD=Array(T).fill(0);let gT=0,pgT=0,pqT=0;
   DATA.skus.forEach(s=>{const g=s.g.reduce((a,b)=>a+b,0);gT+=g;if(s.lp&&s.sp){pgT+=g;s.q.forEach((x,i)=>{spD[i]+=x*s.sp;lpD[i]+=x*s.lp;pqT+=x})}});
   const spT=sum(spD,0,T-1),lpT=sum(lpD,0,T-1);
