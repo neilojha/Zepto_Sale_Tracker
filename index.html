@@ -182,6 +182,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <button role="tab" data-tab="sa" aria-selected="false">SKU Analysis</button>
   <button role="tab" data-tab="ads" aria-selected="false">Ads</button>
   <button role="tab" data-tab="inv" aria-selected="false">Inventory</button>
+  <button role="tab" data-tab="po" aria-selected="false">POs</button>
   <button role="tab" data-tab="act" aria-selected="false">Actions</button>
   <button role="tab" data-tab="map" aria-selected="false">Mapping</button>
 </nav>
@@ -255,6 +256,24 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
     <section class="wide"><h2>Stock by SKU</h2><div class="tool" style="margin:0 0 6px"><input type="search" id="invQ" placeholder="Search SKU name" aria-label="Search SKU"><select id="invCat" aria-label="Category"></select><select id="invLst" aria-label="Con/Dis"><option value="">All Con/Dis</option><option value="Continue">Con</option><option value="Discontinue">Dis</option><option value="none">Not in sheet</option></select><select id="invStat" aria-label="Stock status"><option value="">All stock statuses</option><option>Out of stock</option><option>Low stock</option><option>OK</option><option>Overstock</option><option>No sales</option><option>Not in snapshot</option></select></div><div class="tscroll" id="invTable"></div></section>
     <section><h2>Stock by location</h2><div class="tscroll" id="invLoc"></div></section>
     <section><h2>One SKU over time</h2><div class="tool" style="margin:0 0 6px"><select id="invSku" aria-label="SKU"></select></div><div class="note" id="invSkuNote"></div><div class="chart"><canvas id="invHistC" role="img" aria-label="Stock history for the chosen SKU"></canvas></div><div class="tscroll" id="invSkuLoc" style="margin-top:8px"></div></section>
+  </div>
+</div>
+
+<div class="tab" id="t-po" hidden>
+  <section style="margin-top:16px"><h2>Upload a PO dump</h2>
+    <div class="note">Zepto's PO download: PO No., PO Date, Status, Del Location, SKU, SKU Desc, Qty, ASN Quantity, GRN Quantity, Landing Cost and PO Expiry Date. Upload the latest dump whenever you like. Each PO in it replaces its older copy, so statuses, ASN and GRN stay current, and POs not in the file are kept.</div>
+    <div class="tool" style="margin:0"><label class="btn" for="poFile">Upload PO dump (.csv or .xlsx)</label><input id="poFile" type="file" accept=".csv,.xlsx" hidden>
+      <label>TAT for open POs <input type="number" id="poTat" min="1" max="60" step="1" style="width:64px" class="mapin num" aria-label="TAT in days"> days from PO date</label></div>
+    <div class="note" id="poMsg" role="status" style="margin-top:8px"></div></section>
+  <div class="tool" style="margin-top:12px"><span>PO date</span><input type="date" id="poFrom" aria-label="PO date from"><span>to</span><input type="date" id="poTo" aria-label="PO date to">
+    <select id="poLoc" aria-label="Delivery location"></select><input type="search" id="poQ" placeholder="Search SKU or PO number" aria-label="Search SKU or PO number"></div>
+  <div class="kpis" id="poKpis"></div>
+  <div class="grid">
+    <section class="wide"><h2>Procure and ship: open POs by SKU</h2><div class="note" id="poNeedNote"></div><div class="tool" style="margin:6px 0 4px"><button class="btn" id="poNeedDl" type="button">Download (CSV)</button></div><div class="tscroll" id="poNeed"></div></section>
+    <section class="wide"><h2>Open PO lines</h2><div class="note" id="poOpenNote"></div><div class="tool" style="margin:6px 0 4px"><select id="poStat" aria-label="PO status"></select><button class="btn" id="poOpenDl" type="button">Download (CSV)</button></div><div class="tscroll" id="poOpen"></div></section>
+    <section class="wide"><h2>Fill rate by week</h2><div class="note" id="poWeekNote"></div><div class="chart"><canvas id="poWeekC" role="img" aria-label="PO quantity, GRN quantity and fill rate by week of PO date"></canvas></div></section>
+    <section class="wide"><h2>Fill rate by SKU</h2><div class="note" id="poSkuNote"></div><div class="tscroll" id="poSku"></div></section>
+    <section class="wide"><h2>Fill rate by location</h2><div class="tscroll" id="poLocT"></div></section>
   </div>
 </div>
 
@@ -568,7 +587,7 @@ function draw(){
   $("filter").hidden=growthTab;$("ctBar").hidden=!growthTab;document.querySelector(".basis").hidden=growthTab;$("basisNote").hidden=growthTab;
   if(growthTab)syncBar();
   $("dataStatus").innerHTML=statusLine();
-  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,cat:drawCat,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
+  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,cat:drawCat,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,po:drawPo,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
   $("foot").textContent=`Source: Zepto SALES_OVERVIEW uploads, ${lbl(0)} to ${lbl(T-1)} 2026 (${T} of ${RAW.days.length} uploaded days), ${DATA.skus.length} SKUs, ${DATA.cities.length} cities. July and August monthly units come from the Zepto Sales Tracker workbook (${histIds.size} SKUs). LP and SP from data/master_prices.csv.`;
 }
 function statusLine(){
@@ -1055,7 +1074,7 @@ function drawTrend(){
 }
 
 /* ================= Growth control tower: sales -> SKU -> ads -> stock -> actions ================= */
-const GTABS=["ct","sa","ads","inv","act"];
+const GTABS=["ct","sa","ads","inv","po","act"];
 // Ad rows are [date, sku, campaign, spend, sales, impressions, clicks, orders, level]. A SKU-level report and a campaign-level
 // report for the same day describe the same spend, so each day uses whichever level shows more spend (the complete one).
 const adLvl=x=>x[8]==="c"?"c":"s";
@@ -1312,6 +1331,104 @@ async function uploadGrowth(kind,file){
   }catch(e){msg.style.color="var(--bad)";msg.textContent="Could not upload: "+e.message}
 }
 
+/* ---------- POs tab ---------- */
+// Zepto raises POs from the stock sheet we share. Fill rate = GRN qty / PO qty on closed POs (cancelled ones left out).
+// Open POs should be shipped within the TAT (days from PO date); what is still to ship is what we must procure.
+const PO_LBL={PENDING_ACKNOWLEDGEMENT:"Awaiting acknowledgement",ASN_CREATED:"ASN created",PENDING_GRN:"Pending GRN",GRN_DONE:"GRN done",COMPLETED:"Completed",CANCELLED:"Cancelled",EXPIRED:"Expired"};
+const PO_CLS={PENDING_ACKNOWLEDGEMENT:"slip",ASN_CREATED:"neww",PENDING_GRN:"neww",GRN_DONE:"rise",COMPLETED:"rise",CANCELLED:"flat",EXPIRED:"slip"};
+const poLbl=s=>PO_LBL[s]||s.toLowerCase().replace(/_/g," ").replace(/^./,c=>c.toUpperCase());
+const poChip=s=>`<span class="chip ${PO_CLS[s]||"flat"}">${esc(poLbl(s))}</span>`;
+let PO={from:"",to:"",loc:"",q:"",stat:"",tat:7};
+try{const t=+localStorage.getItem("zpotat");if(t>0)PO.tat=t}catch(e){}
+const poToday=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const dayN=d=>Math.round((Date.parse(d)-Date.parse(poToday()))/864e5);  // days from today, negative = in the past
+const leftHtml=x=>x==null?"n/a":x<0?`<span class="neg">${-x} day${x<-1?"s":""} late</span>`:x===0?'<span class="neg">due today</span>':`${x} day${x>1?"s":""} left`;
+const frHtml=x=>x==null?"n/a":`<span class="${x>=95?"pos":x<80?"neg":""}">${x.toFixed(1)}%</span>`;
+function poLines(){
+  const today=poToday();
+  return(GROW.po||[]).map(([no,dt,ex,st,loc,sku,desc,q,asn,grn,lc])=>{
+    const cancelled=/CANCEL/.test(st),done=/COMPLETE|GRN_DONE|CLOSED|EXPIRED|FULFIL/.test(st),expired=!cancelled&&!done&&ex&&ex<today;
+    const cls=cancelled?"cancelled":done||expired?"closed":"open",due=dt?addDays(dt,PO.tat):"";
+    return{no,dt,ex,st:expired?"EXPIRED":st,loc,sku,desc,q,asn,grn,lc,cls,age:dt?-dayN(dt):null,due,left:due?dayN(due):null,
+      toShip:cls==="open"?Math.max(0,q-asn):0,transit:cls==="open"?Math.max(0,asn-grn):0};
+  });
+}
+function drawPo(){
+  const A=analyze(),c=C(),by={};A.rows.forEach(r=>by[r.id]=r);
+  $("poTat").value=PO.tat;
+  const all=poLines(),empty='<div class="note">No PO data yet. Upload a PO dump above.</div>';
+  if(!all.length){$("poKpis").innerHTML="";["poNeed","poOpen","poSku","poLocT"].forEach(i=>$(i).innerHTML=empty);["poNeedNote","poOpenNote","poWeekNote","poSkuNote"].forEach(i=>$(i).textContent="");mk("poWeekC",{type:"bar",data:{labels:[],datasets:[]}});return}
+  const dts=all.map(l=>l.dt).filter(Boolean).sort();
+  ["poFrom","poTo"].forEach(id=>{$(id).min=dts[0];$(id).max=dts[dts.length-1]});$("poFrom").value=PO.from;$("poTo").value=PO.to;
+  const locs=[...new Set(all.map(l=>l.loc))].sort(),ls=$("poLoc");
+  if(ls.dataset.sig!==locs.join("|")){ls.dataset.sig=locs.join("|");ls.innerHTML=`<option value="">All locations (${locs.length})</option>`+locs.map(l=>`<option value="${esc(l)}">${esc(l)}</option>`).join("")}
+  ls.value=PO.loc;$("poQ").value=PO.q;
+  const nm=l=>by[l.sku]?.name||l.desc,q=PO.q.trim().toLowerCase();
+  const L=all.filter(l=>(!PO.from||l.dt>=PO.from)&&(!PO.to||l.dt<=PO.to)&&(!PO.loc||l.loc===PO.loc)&&(!q||l.no.toLowerCase().includes(q)||nm(l).toLowerCase().includes(q)));
+  const S=(a,f)=>a.reduce((x,l)=>x+f(l),0),nPO=a=>new Set(a.map(l=>l.no)).size;
+  const closed=L.filter(l=>l.cls==="closed"),open=L.filter(l=>l.cls==="open"),canc=L.filter(l=>l.cls==="cancelled");
+  const cq=S(closed,l=>l.q),cg=S(closed,l=>l.grn),fr=cq?cg/cq*100:null,cv=S(closed,l=>l.q*l.lc),cgv=S(closed,l=>l.grn*l.lc);
+  const full=closed.filter(l=>l.grn>=l.q).length,lost=S(closed,l=>Math.max(0,l.asn-l.grn)),late=open.filter(l=>l.left!=null&&l.left<0&&l.toShip>0);
+  $("poKpis").innerHTML=kpi("Fill rate",fr==null?"n/a":fr.toFixed(1)+"%",`GRN ${num(cg)} of ${num(cq)} units on ${nPO(closed)} closed POs`,fr==null?"":fr>=95?"var(--good)":fr<80?"var(--bad)":"")+
+    kpi("Value fill rate",cv?(cgv/cv*100).toFixed(1)+"%":"n/a",cv?`${inr(cgv)} of ${inr(cv)} at landing cost`:"")+
+    kpi("Lines filled in full",closed.length?Math.round(full/closed.length*100)+"%":"n/a",`${num(full)} of ${num(closed.length)} closed PO lines`)+
+    kpi("Open POs",String(nPO(open)),`${num(S(open,l=>l.toShip))} units to ship · ${num(S(open,l=>l.transit))} shipped, awaiting GRN`)+
+    kpi("Past TAT",String(nPO(late)),late.length?`${num(S(late,l=>l.toShip))} units still to ship after ${PO.tat} days`:`nothing older than ${PO.tat} days left to ship`,late.length?"var(--bad)":"")+
+    kpi("Shipped, not GRN'd",num(lost),"units on closed POs: ASN sent but not received")+
+    kpi("Cancelled",String(nPO(canc)),`${num(S(canc,l=>l.q))} units, left out of fill rate`);
+
+  // what to procure and ship: open lines by SKU
+  const need={};
+  open.forEach(l=>{const o=need[l.sku]??={sku:l.sku,name:nm(l),pos:new Set(),toShip:0,transit:0,late:0,oldest:0,next:null,val:0};
+    o.pos.add(l.no);o.toShip+=l.toShip;o.transit+=l.transit;o.val+=l.toShip*l.lc;
+    if(l.toShip>0){if(l.left!=null&&l.left<0)o.late+=l.toShip;o.oldest=Math.max(o.oldest,l.age||0);if(l.left!=null&&(o.next==null||l.left<o.next))o.next=l.left}});
+  const nr=Object.values(need).filter(o=>o.toShip>0||o.transit>0).sort((a,b)=>b.late-a.late||b.toShip-a.toShip);
+  const zr=o=>by[o.sku]||{};
+  $("poNeedNote").textContent=`${nr.length} SKUs on open POs. To ship is PO quantity not yet on an ASN: this is what has to be procured and dispatched. Past TAT is the part on POs older than ${PO.tat} days. In transit has an ASN but no GRN yet. Zepto stock, DRR and days of cover are from your sales and the latest stock snapshot, to show how urgent each one is.`;
+  $("poNeed").innerHTML=`<table><thead><tr><th class="l">SKU</th><th class="l">Con/Dis</th><th>Open POs</th><th>To ship</th><th>Value to ship</th><th>Past TAT</th><th>Oldest PO</th><th>Next due</th><th>In transit</th><th>Zepto stock</th><th>DRR</th><th>Days of cover</th></tr></thead><tbody>${nr.length?nr.map(o=>{const z=zr(o);return`<tr><td class="n">${esc(o.name)}</td><td class="l">${listChip(o.sku)}</td><td>${o.pos.size}</td><td>${num(o.toShip)}</td><td>${inr(o.val)}</td><td>${o.late?`<span class="neg">${num(o.late)}</span>`:"0"}</td><td>${o.toShip?o.oldest+" days":"n/a"}</td><td>${o.toShip?leftHtml(o.next):"n/a"}</td><td>${num(o.transit)}</td><td>${z.stock==null?"n/a":num(z.stock)}</td><td>${z.drr==null?"n/a":(Math.round(z.drr*10)/10).toLocaleString("en-IN")}</td><td>${z.id?covTxt(z):"n/a"}</td></tr>`}).join(""):'<tr><td class="n" colspan="12">No open PO quantity to ship.</td></tr>'}</tbody>${nr.length?`<tfoot><tr class="tot"><td class="n">Total, ${nr.length} SKUs</td><td></td><td>${nPO(open)}</td><td>${num(S(nr,o=>o.toShip))}</td><td>${inr(S(nr,o=>o.val))}</td><td>${num(S(nr,o=>o.late))}</td><td></td><td></td><td>${num(S(nr,o=>o.transit))}</td><td></td><td></td><td></td></tr></tfoot>`:""}</table>`;
+  window.__poNeedCsv=()=>{const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+    return"﻿"+["SKU ID,SKU,Con/Dis,Open POs,To ship,Value to ship,Past TAT,Oldest PO days,Next due days,In transit,Zepto stock,DRR,Days of cover",...nr.map(o=>{const z=zr(o);return[qq(o.sku),qq(o.name),qq((GROW.listing||{})[o.sku]||""),o.pos.size,o.toShip,o.val.toFixed(2),o.late,o.toShip?o.oldest:"",o.toShip&&o.next!=null?o.next:"",o.transit,z.stock??"",z.drr==null?"":z.drr.toFixed(2),z.cover==null?"":z.cover.toFixed(1)].join(",")})].join("\n")};
+
+  // open PO lines, most overdue first
+  const sts=[...new Set(open.map(l=>l.st))].sort(),ss=$("poStat");
+  if(ss.dataset.sig!==sts.join("|")){ss.dataset.sig=sts.join("|");ss.innerHTML='<option value="">All open statuses</option>'+sts.map(s=>`<option value="${esc(s)}">${esc(poLbl(s))}</option>`).join("")}
+  if(PO.stat&&!sts.includes(PO.stat))PO.stat="";ss.value=PO.stat;
+  const ol=open.filter(l=>!PO.stat||l.st===PO.stat).sort((a,b)=>(a.left??1e9)-(b.left??1e9)||a.no.localeCompare(b.no));
+  $("poOpenNote").textContent=`${ol.length} open lines on ${nPO(ol)} POs. TAT due is the PO date plus ${PO.tat} days. Expires is Zepto's PO expiry; after that the PO closes with whatever was received.`;
+  $("poOpen").innerHTML=`<table><thead><tr><th class="l">PO</th><th class="l">PO date</th><th>Age</th><th class="l">TAT due</th><th class="l">Status</th><th class="l">Location</th><th class="l">SKU</th><th>PO qty</th><th>ASN</th><th>GRN</th><th>To ship</th><th class="l">Expires</th></tr></thead><tbody>${ol.length?ol.map(l=>`<tr><td class="l">${esc(l.no)}</td><td class="l">${fd(l.dt)}</td><td>${l.age==null?"n/a":l.age+"d"}</td><td class="l">${l.toShip?leftHtml(l.left):"shipped"}</td><td class="l">${poChip(l.st)}</td><td class="l">${esc(l.loc)}</td><td class="n">${esc(nm(l))}</td><td>${num(l.q)}</td><td>${num(l.asn)}</td><td>${num(l.grn)}</td><td>${l.toShip?`<b>${num(l.toShip)}</b>`:"0"}</td><td class="l">${fd(l.ex)}</td></tr>`).join(""):'<tr><td class="n" colspan="12">No open PO lines.</td></tr>'}</tbody></table>`;
+  window.__poOpenCsv=()=>{const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+    return"﻿"+["PO,PO date,Age days,TAT due,Days left,Status,Location,SKU ID,SKU,PO qty,ASN qty,GRN qty,To ship,Expires",...ol.map(l=>[qq(l.no),l.dt,l.age??"",l.due,l.left??"",qq(poLbl(l.st)),qq(l.loc),qq(l.sku),qq(nm(l)),l.q,l.asn,l.grn,l.toShip,l.ex].join(","))].join("\n")};
+
+  // fill rate by week of PO date (closed POs)
+  const wk=d=>{const t=new Date(d+"T00:00:00Z"),k=(t.getUTCDay()+6)%7;return new Date(t.getTime()-k*864e5).toISOString().slice(0,10)};
+  const W={};closed.forEach(l=>{if(!l.dt)return;const o=W[wk(l.dt)]??={q:0,g:0};o.q+=l.q;o.g+=l.grn});
+  const wks=Object.keys(W).sort();
+  $("poWeekNote").textContent=wks.length?"Closed POs grouped by the week (Monday) their PO was raised. Bars are PO and GRN units, the line is the fill rate.":"No closed POs in this selection yet.";
+  mk("poWeekC",{type:"bar",data:{labels:wks.map(w=>"w/c "+fd(w)),datasets:[{label:"PO units",data:wks.map(w=>W[w].q),backgroundColor:c[1],borderRadius:3,yAxisID:"y"},{label:"GRN units",data:wks.map(w=>W[w].g),backgroundColor:c[2],borderRadius:3,yAxisID:"y"},{type:"line",label:"Fill rate",data:wks.map(w=>W[w].q?W[w].g/W[w].q*100:null),borderColor:c[0],backgroundColor:c[0],borderWidth:2.5,pointRadius:3,yAxisID:"y2"}]},
+    options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.dataset.yAxisID==="y2"?x.raw.toFixed(1)+"%":num(x.raw))}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},beginAtZero:true},y2:{...y2pct,min:0,max:100}}}});
+
+  // fill rate by SKU (closed POs), biggest shortfall first
+  const K={};closed.forEach(l=>{const o=K[l.sku]??={sku:l.sku,name:nm(l),pos:new Set(),q:0,asn:0,grn:0,ns:0,nr:0,val:0};o.pos.add(l.no);o.q+=l.q;o.asn+=l.asn;o.grn+=l.grn;o.ns+=Math.max(0,l.q-l.asn);o.nr+=Math.max(0,l.asn-l.grn);o.val+=Math.max(0,l.q-l.grn)*l.lc});
+  const kr=Object.values(K).sort((a,b)=>(b.q-b.grn)-(a.q-a.grn));
+  $("poSkuNote").textContent="Closed POs only. The shortfall is split into what we did not ship (PO qty minus ASN) and what we shipped that Zepto did not GRN (ASN minus GRN). Lost value is the short quantity at landing cost.";
+  $("poSku").innerHTML=`<table><thead><tr><th class="l">SKU</th><th>POs</th><th>PO qty</th><th>ASN qty</th><th>GRN qty</th><th>Fill rate</th><th>Not shipped</th><th>Shipped, not GRN'd</th><th>Lost value</th></tr></thead><tbody>${kr.length?kr.map(o=>`<tr><td class="n">${esc(o.name)}</td><td>${o.pos.size}</td><td>${num(o.q)}</td><td>${num(o.asn)}</td><td>${num(o.grn)}</td><td>${frHtml(o.q?o.grn/o.q*100:null)}</td><td>${num(o.ns)}</td><td>${num(o.nr)}</td><td>${inr(o.val)}</td></tr>`).join(""):'<tr><td class="n" colspan="9">No closed POs in this selection.</td></tr>'}</tbody></table>`;
+
+  // by delivery location
+  const G={};L.forEach(l=>{const o=G[l.loc]??={loc:l.loc,pos:new Set(),q:0,g:0,open:new Set(),ship:0,late:0};
+    if(l.cls==="closed"){o.pos.add(l.no);o.q+=l.q;o.g+=l.grn}if(l.cls==="open"){o.open.add(l.no);o.ship+=l.toShip;if(l.left!=null&&l.left<0)o.late+=l.toShip}});
+  const gr=Object.values(G).sort((a,b)=>b.late-a.late||b.ship-a.ship||(a.q?a.g/a.q:1)-(b.q?b.g/b.q:1));
+  $("poLocT").innerHTML=`<table><thead><tr><th class="l">Location</th><th>Closed POs</th><th>PO qty</th><th>GRN qty</th><th>Fill rate</th><th>Open POs</th><th>To ship</th><th>Past TAT</th></tr></thead><tbody>${gr.map(o=>`<tr><td class="l">${esc(o.loc)}</td><td>${o.pos.size}</td><td>${num(o.q)}</td><td>${num(o.g)}</td><td>${frHtml(o.q?o.g/o.q*100:null)}</td><td>${o.open.size}</td><td>${num(o.ship)}</td><td>${o.late?`<span class="neg">${num(o.late)}</span>`:"0"}</td></tr>`).join("")}</tbody></table>`;
+}
+async function uploadPo(file){
+  const msg=$("poMsg");msg.style.color="";msg.textContent="Uploading "+file.name+"...";
+  try{
+    const r=await fetch("/api/po/upload",{method:"POST",body:await file.arrayBuffer()}),j=await r.json();
+    if(!j.ok)throw new Error(j.error);
+    await loadGrowth();draw();
+    $("poMsg").innerHTML=`Loaded ${num(j.lines)} lines on ${num(j.pos)} POs, PO dates ${fd(j.first)} to ${fd(j.last)}, ${j.skus} SKUs.${j.unmatched_count?` <b style="color:var(--bad)">${j.unmatched_count} SKU${j.unmatched_count>1?"s":""} have no sales yet, so they show without sales or stock (for example ${j.unmatched.slice(0,3).map(esc).join("; ")}).</b>`:' <span style="color:var(--good)">Every SKU matches your sales SKUs.</span>'}`;
+  }catch(e){msg.style.color="var(--bad)";msg.textContent="Could not upload: "+e.message}
+}
+
 /* ---------- Ads tab ---------- */
 let AS={k:"spend",d:-1},ADSALL=false;
 const adsSkuRows=A=>A.rows.filter(r=>ADSALL?(r.cur>0||r.prev>0||r.stock>0||r.spend>0):(r.spend>0||r.adSales>0));
@@ -1536,6 +1653,16 @@ $("adsFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploa
 $("invFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("inv",f)};
 $("clFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("cl",f)};
 $("ppFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("perf",f)};
+$("poFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadPo(f)};
+$("poTat").onchange=e=>{const t=Math.round(+e.target.value);if(t>0&&t<=60){PO.tat=t;try{localStorage.setItem("zpotat",String(t))}catch(x){}}drawPo()};
+$("poFrom").onchange=e=>{PO.from=e.target.value;drawPo()};
+$("poTo").onchange=e=>{PO.to=e.target.value;drawPo()};
+$("poLoc").onchange=e=>{PO.loc=e.target.value;drawPo()};
+$("poQ").oninput=e=>{PO.q=e.target.value;drawPo()};
+$("poStat").onchange=e=>{PO.stat=e.target.value;drawPo()};
+const dlCsv=(text,name)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$("poNeedDl").onclick=()=>{if(window.__poNeedCsv)dlCsv(window.__poNeedCsv(),`Zepto_PO_to_ship_${poToday()}.csv`)};
+$("poOpenDl").onclick=()=>{if(window.__poOpenCsv)dlCsv(window.__poOpenCsv(),`Zepto_open_PO_lines_${poToday()}.csv`)};
 $("invQ").oninput=e=>{IV.q=e.target.value;drawInv()};
 $("invCat").onchange=e=>{IV.cat=e.target.value;drawInv()};
 $("invLst").onchange=e=>{IV.lst=e.target.value;drawInv()};
@@ -1568,7 +1695,7 @@ $("selR2").onchange=e=>{R=+e.target.value;draw()};
 $("selK").onchange=e=>{K=+e.target.value;draw()};
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","cat","trend","bau","sale","sa","ads","inv","act","map"].includes(t))TAB=t}catch(e){}
+try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","cat","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
 document.querySelectorAll(".tab").forEach(e=>e.hidden=e.id!=="t-"+TAB);
 document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===TAB));
 // Pick up changes made elsewhere (another browser, another person) whenever this page comes back into view.

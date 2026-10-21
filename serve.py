@@ -5,7 +5,7 @@ Run live:               set MONGODB_URI and DASHBOARD_PASSWORD, and the host set
 """
 import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid, math
 import pandas as pd
-from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS
+from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS, PO_COLS, PO_NUM
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STORE = make_store(ROOT)
@@ -467,16 +467,9 @@ def _metric(x):
         return ""
 
 
-def upload_performance(raw, default_date=None):
-    """Zepto's Product Performance report. It has no SKU ID, so each row is matched to a SKU by product name.
-    Stock on Hand is stored as an all-locations inventory snapshot for the given date, and the other figures
-    (store availability, view to order, week on week and month on month growth, contribution, GMV, quantity)
-    are stored as that date's performance snapshot."""
-    if not default_date:
-        raise ValueError("Choose the snapshot date this report was downloaded for and upload again.")
-    df = _map_columns(_read_any(raw), PERF_ALIASES, ("product_name", "stock"), "product performance")
-    names = STORE.facts().names
-    m = STORE.master()
+def _name_resolver():
+    """product name -> SKU ID: by the exact name, then by the short name (before '|', without 'Ugaoo'). '' when not unique."""
+    names, m = STORE.facts().names, STORE.master()
     key = lambda x: re.sub(r"\s+", " ", str(x)).strip().lower()
     full, short = {}, {}
     for k, n in list(names.items()) + list(zip(m["sku_id"], m["name"])):
@@ -488,7 +481,18 @@ def upload_performance(raw, default_date=None):
             if len(tbl.get(kk, ())) == 1:
                 return next(iter(tbl[kk]))
         return ""
+    return resolve
 
+
+def upload_performance(raw, default_date=None):
+    """Zepto's Product Performance report. It has no SKU ID, so each row is matched to a SKU by product name.
+    Stock on Hand is stored as an all-locations inventory snapshot for the given date, and the other figures
+    (store availability, view to order, week on week and month on month growth, contribution, GMV, quantity)
+    are stored as that date's performance snapshot."""
+    if not default_date:
+        raise ValueError("Choose the snapshot date this report was downloaded for and upload again.")
+    df = _map_columns(_read_any(raw), PERF_ALIASES, ("product_name", "stock"), "product performance")
+    resolve = _name_resolver()
     df = df[df["product_name"].notna()].copy()
     df["sku_id"] = df["product_name"].map(resolve)
     unmatched = sorted(set(df.loc[df["sku_id"] == "", "product_name"].astype(str)))
@@ -505,6 +509,71 @@ def upload_performance(raw, default_date=None):
     out = _upload_summary(inv, STORE.merge_inventory(inv), bad)
     STORE.merge_perf(pf[PERF_COLS])
     return dict(out, unmatched_count=len(unmatched), unmatched=unmatched[:8], metrics=found)
+
+
+PO_ALIASES = {"po_number": ["pono", "ponumber", "purchaseorderno", "purchaseordernumber", "po"],
+              "po_date": ["podate", "orderdate", "createdat", "createddate"],
+              "expiry_date": ["poexpirydate", "expirydate", "expiry", "validtill", "povalidity"],
+              "status": ["status", "postatus"],
+              "location": ["dellocation", "deliverylocation", "location", "warehouse", "facility"],
+              "vendor": ["vendorname", "vendor"],
+              "sku_id": ["sku", "skuid", "productvariantid", "zeptoskuid", "itemid", "productid"],
+              "sku_code": ["skucode", "itemcode"],
+              "ean": ["ean", "barcode"],
+              "product_name": ["skudesc", "skuname", "productname", "itemname", "description"],
+              "mrp": ["mrprsp", "mrp"],
+              "landing_cost": ["landingcost", "unitcost", "unitbasecost"],
+              "qty": ["qty", "poqty", "orderedqty", "orderqty", "quantity"],
+              "asn_qty": ["asnquantity", "asnqty", "shippedqty", "dispatchedqty"],
+              "grn_qty": ["grnquantity", "grnqty", "receivedqty", "receivedquantity"],
+              "amount": ["totalamount", "linevalue", "lineamount"]}
+
+
+def _when(series):
+    """Dates such as '01 Oct 2026 06:15 am' (Zepto's PO dump), or any format _dates reads."""
+    s = series.fillna("").astype(str).str.strip()
+    d = pd.to_datetime(s, format="%d %b %Y %I:%M %p", errors="coerce")
+    for fmt in ("%d %b %Y", "%d-%b-%Y", "%d %B %Y"):
+        m = d.isna()
+        if m.any():
+            d[m] = pd.to_datetime(s[m].str[:11].str.strip(), format=fmt, errors="coerce")
+    m = d.isna()
+    if m.any():
+        d[m] = _dates(s[m])
+    return d
+
+
+def upload_po(raw):
+    """Zepto PO dump: one row per PO line with Qty, ASN Quantity and GRN Quantity. Each PO in the file replaces its
+    older copy, so uploading a newer dump moves statuses, ASN and GRN on. SKUs match by Zepto SKU ID (any case)."""
+    df = _map_columns(_read_any(raw), PO_ALIASES, ("po_number", "qty"), "PO")
+    if "sku_id" not in df.columns and "product_name" not in df.columns:
+        raise ValueError("The PO file needs a SKU (Zepto SKU ID) or SKU Desc column.")
+    df["po_number"] = df["po_number"].map(_sid)
+    df = df[df["po_number"] != ""].copy()
+    if not len(df):
+        raise ValueError("No rows with a PO number were found.")
+    for c in ("po_date", "expiry_date"):
+        df[c] = _when(df[c]).dt.strftime("%Y-%m-%d").fillna("") if c in df.columns else ""
+    for c in PO_NUM:
+        df[c] = _num(df[c]) if c in df.columns else 0.0
+    if not df["amount"].any():
+        df["amount"] = df["qty"] * df["landing_cost"]
+    for c in ("status", "location", "vendor", "sku_code", "product_name"):
+        df[c] = df[c].fillna("").astype(str).str.strip() if c in df.columns else ""
+    df["status"] = df["status"].str.upper().str.replace(r"\s+", "_", regex=True)
+    df["ean"] = df["ean"].map(_sid) if "ean" in df.columns else ""
+    # Zepto SKU IDs are upper case in the PO dump and lower case in the sales file
+    known = {k.lower(): k for k in set(STORE.facts().names.index) | set(STORE.master()["sku_id"])}
+    ids = df["sku_id"].map(_sid) if "sku_id" in df.columns else pd.Series("", index=df.index)
+    resolve = _name_resolver()
+    df["sku_id"] = [known.get(i.lower(), i.lower()) if i else resolve(n) for i, n in zip(ids, df["product_name"])]
+    pos = STORE.merge_po(df[PO_COLS])
+    hit = df["sku_id"].isin(set(known.values()))
+    unmatched = sorted(set(df.loc[~hit, "product_name"]))
+    dts = sorted(d for d in df["po_date"] if d)
+    return dict(pos=len(pos), lines=len(df), skus=int(df["sku_id"].nunique()), first=dts[0] if dts else "", last=dts[-1] if dts else "",
+                statuses=df["status"].value_counts().to_dict(), unmatched_count=len(unmatched), unmatched=unmatched[:8])
 
 
 LISTING_ALIASES = {"sku_id": ["productvariantid"] + SKU_NAMES, "product_name": ["productname", "skuname", "name"], "status": ["status", "listingstatus"]}
@@ -582,7 +651,10 @@ def growth_payload():
     num = lambda x: float(x) if _metric(x) else None
     # latest Product Performance snapshot: sku_id -> [availability %, view to order, WoW %, MoM %, contribution %, GMV, qty]
     perf = {r.sku_id: [num(getattr(r, c)) for c in PERF_METRICS] for r in pf[pf["date"] == pdates[-1]].itertuples()} if pdates else {}
-    return dict(perf=perf, perfDate=pdates[-1] if pdates else "", ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
+    # PO lines: [PO no., PO date, expiry, status, location, sku_id, SKU desc, qty, ASN qty, GRN qty, landing cost]
+    po = [[r.po_number, r.po_date, r.expiry_date, r.status, r.location, r.sku_id, r.product_name, float(r.qty), float(r.asn_qty),
+           float(r.grn_qty), float(r.landing_cost)] for r in STORE.po().itertuples()]
+    return dict(po=po, perf=perf, perfDate=pdates[-1] if pdates else "", ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
                       round(float(r.clicks), 2), round(float(r.orders), 3), "s" if r.level == "sku" else "c"] for r in a.itertuples()], adsStatus=status,
                 invDates=dates, invLatest=latest, invHist=hist, listing={r.sku_id: r.status for r in STORE.listing().itertuples()}, actions=STORE.actions().to_dict("records"))
 
@@ -704,7 +776,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not self.authorized():
             return
         route = self.path.split("?")[0]
-        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/performance/upload", "/api/listing/upload", "/api/actions"):
+        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/performance/upload", "/api/listing/upload", "/api/po/upload", "/api/actions"):
             return self._json({"error": "not found"}, 404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -724,6 +796,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"ok": True, **upload_performance(raw, dq or None)})
             if route == "/api/listing/upload":
                 return self._json({"ok": True, **upload_listing(raw)})
+            if route == "/api/po/upload":
+                return self._json({"ok": True, **upload_po(raw)})
             if route == "/api/actions":
                 b = json.loads(raw)
                 if b.get("action") == "delete":

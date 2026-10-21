@@ -176,4 +176,27 @@ def campaign_flow(store, label):
 
 ca, cb = campaign_flow(csv_copy, "CSV store"), campaign_flow(mongo2, "MongoDB store")
 same("CSV and MongoDB agree on campaign-level ads", ca, cb)
+
+# ---- Zepto PO dump: one row per PO line; a newer dump replaces those POs (status, ASN, GRN move on) ----
+def po_flow(store, label):
+    serve.STORE = store
+    sid = next(x["id"] for x in serve.payload()["skus"] if sum(x["q"]) > 0)
+    head = "PO No.,PO Date,Status,Vendor Name,Del Location,SKU,SKU Desc,EAN,MRP/RSP,Qty,Landing Cost,Total Amount,ASN Quantity,GRN Quantity,PO Expiry Date\n"
+    dump = (head + f"P1,01 Oct 2026 06:15 am,PENDING_ACKNOWLEDGEMENT,Ugaoo,MUM-SS,{sid.upper()},Thing - 1 pc,890,699,50,479.00,23950.00,0,0,07 Nov 2026 11:59 pm\n"
+                   "P1,01 Oct 2026 06:15 am,PENDING_ACKNOWLEDGEMENT,Ugaoo,MUM-SS,NOT-A-SKU,Other - 1 pc,891,249,60,179.00,10740.00,0,0,07 Nov 2026 11:59 pm\n"
+                   f"P2,03 Oct 2026 10:00 am,COMPLETED,Ugaoo,GUR-SS,{sid},Thing - 1 pc,890,699,70,479.00,33530.00,70,56,15 Nov 2026 11:59 pm\n").encode()
+    r = serve.upload_po(dump); serve.upload_po(dump)                       # uploading twice must not double count
+    assert (r["pos"], r["lines"], r["first"], r["last"], r["unmatched_count"]) == (2, 3, "2026-10-01", "2026-10-03", 1), r
+    po = serve.growth_payload()["po"]
+    assert len(po) == 3 and po[0][1] == "2026-10-01" and po[0][2] == "2026-11-07", po
+    assert any(x[5] == sid for x in po if x[0] == "P1"), "upper-case SKU IDs in the dump must match the sales SKU IDs"
+    serve.upload_po((head + f"P1,01 Oct 2026 06:15 am,PENDING_GRN,Ugaoo,MUM-SS,{sid},Thing - 1 pc,890,699,50,479.00,23950.00,50,0,07 Nov 2026 11:59 pm\n").encode())
+    po = serve.growth_payload()["po"]
+    p1 = [x for x in po if x[0] == "P1"]
+    assert len(po) == 2 and p1[0][3] == "PENDING_GRN" and p1[0][8] == 50, "a newer dump replaces the whole PO and keeps the others: " + str(po)
+    print("PASS " + label + ": PO dump (dates, SKU match, replace by PO)")
+    return sorted(po)
+
+oa, ob = po_flow(csv_copy, "CSV store"), po_flow(mongo2, "MongoDB store")
+same("CSV and MongoDB agree on POs", oa, ob)
 print("\nAll storage checks passed.")
