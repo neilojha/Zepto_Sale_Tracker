@@ -269,6 +269,15 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
     <select id="poLoc" aria-label="Delivery location"></select><input type="search" id="poQ" placeholder="Search SKU or PO number" aria-label="Search SKU or PO number"></div>
   <div class="kpis" id="poKpis"></div>
   <div class="grid">
+    <section class="wide"><h2>Inward vs outward</h2>
+      <div class="tool" style="margin:6px 0 4px"><span>From</span><input type="date" id="ioFrom" aria-label="From date"><span>to</span><input type="date" id="ioTo" aria-label="To date">
+        <div class="chips" id="ioPresets"><button type="button" data-k="7">Last 7 days</button><button type="button" data-k="14">Last 14 days</button><button type="button" data-k="30">Last 30 days</button><button type="button" data-k="0">All PO dates</button></div></div>
+      <div class="tool" style="margin:6px 0 4px"><div class="picker"><input type="search" id="ioQ" placeholder="Add SKUs to compare (blank = all)" autocomplete="off" aria-label="Search a SKU to add"><div class="sugg" id="ioSugg" hidden></div></div>
+        <button class="btn" id="ioClear" type="button">Clear SKUs</button><button class="btn" id="ioDl" type="button">Download (CSV)</button></div>
+      <div class="chips" id="ioChips" style="margin-top:8px"></div>
+      <div class="note" id="ioNote" style="margin-top:8px"></div>
+      <div class="chart"><canvas id="ioC" role="img" aria-label="Units sold against units received by day"></canvas></div>
+      <div class="tscroll" id="ioTable" style="margin-top:10px"></div></section>
     <section class="wide"><h2>Procure and ship: open POs by SKU</h2><div class="note" id="poNeedNote"></div><div class="tool" style="margin:6px 0 4px"><button class="btn" id="poNeedDl" type="button">Download (CSV)</button></div><div class="tscroll" id="poNeed"></div></section>
     <section class="wide"><h2>Open PO lines</h2><div class="note" id="poOpenNote"></div><div class="tool" style="margin:6px 0 4px"><select id="poStat" aria-label="PO status"></select><button class="btn" id="poOpenDl" type="button">Download (CSV)</button></div><div class="tscroll" id="poOpen"></div></section>
     <section class="wide"><h2>Fill rate by week</h2><div class="note" id="poWeekNote"></div><div class="chart"><canvas id="poWeekC" role="img" aria-label="PO quantity, GRN quantity and fill rate by week of PO date"></canvas></div></section>
@@ -1357,6 +1366,7 @@ function drawPo(){
   const A=analyze(),c=C(),by={};A.rows.forEach(r=>by[r.id]=r);
   $("poTat").value=PO.tat;
   const all=poLines(),empty='<div class="note">No PO data yet. Upload a PO dump above.</div>';
+  drawIo(all,by);
   if(!all.length){$("poKpis").innerHTML="";["poNeed","poOpen","poSku","poLocT"].forEach(i=>$(i).innerHTML=empty);["poNeedNote","poOpenNote","poWeekNote","poSkuNote"].forEach(i=>$(i).textContent="");mk("poWeekC",{type:"bar",data:{labels:[],datasets:[]}});return}
   const dts=all.map(l=>l.dt).filter(Boolean).sort();
   ["poFrom","poTo"].forEach(id=>{$(id).min=dts[0];$(id).max=dts[dts.length-1]});$("poFrom").value=PO.from;$("poTo").value=PO.to;
@@ -1418,6 +1428,61 @@ function drawPo(){
     if(l.cls==="closed"){o.pos.add(l.no);o.q+=l.q;o.g+=l.grn}if(l.cls==="open"){o.open.add(l.no);o.ship+=l.toShip;if(l.left!=null&&l.left<0)o.late+=l.toShip}});
   const gr=Object.values(G).sort((a,b)=>b.late-a.late||b.ship-a.ship||(a.q?a.g/a.q:1)-(b.q?b.g/b.q:1));
   $("poLocT").innerHTML=`<table><thead><tr><th class="l">Location</th><th>Closed POs</th><th>PO qty</th><th>GRN qty</th><th>Fill rate</th><th>Open POs</th><th>To ship</th><th>Past TAT</th></tr></thead><tbody>${gr.map(o=>`<tr><td class="l">${esc(o.loc)}</td><td>${o.pos.size}</td><td>${num(o.q)}</td><td>${num(o.g)}</td><td>${frHtml(o.q?o.g/o.q*100:null)}</td><td>${o.open.size}</td><td>${num(o.ship)}</td><td>${o.late?`<span class="neg">${num(o.late)}</span>`:"0"}</td></tr>`).join("")}</tbody></table>`;
+}
+// Inward (GRN on our POs) against outward (units sold) per SKU for a date range. The PO dump has no GRN date,
+// so received units are counted on their PO date.
+let IO={from:"",to:"",preset:30,sel:[],k:"sold",d:-1};
+try{const p=JSON.parse(localStorage.getItem("zio"));if(p)IO={...IO,...p}}catch(e){}
+const ioSave=()=>{try{localStorage.setItem("zio",JSON.stringify(IO))}catch(e){}};
+function ioCatalog(all){
+  const m={};RAW.skus.forEach(s=>m[s.id]={id:s.id,name:s.name,vol:s.q.reduce((a,x)=>a+x,0)});
+  all.forEach(l=>{const o=m[l.sku]??={id:l.sku,name:l.desc,vol:0};o.vol+=l.q});
+  return Object.values(m).sort((a,b)=>b.vol-a.vol);
+}
+function ioAdd(id){if(!IO.sel.includes(id)&&IO.sel.length<40)IO.sel.push(id);$("ioQ").value="";$("ioSugg").hidden=true;ioSave();drawIo()}
+function ioSugg(){
+  const q=$("ioQ").value.trim().toLowerCase(),box=$("ioSugg");
+  const items=ioCatalog(poLines()).filter(o=>!IO.sel.includes(o.id)&&(!q||o.name.toLowerCase().includes(q))).slice(0,q?14:10);
+  box.innerHTML=items.length?'<div class="h">SKUs</div>'+items.map(o=>`<button type="button" data-k="${esc(o.id)}">${esc(o.name)}</button>`).join(""):'<div class="h">No matches</div>';
+  box.hidden=false;box.querySelectorAll("button").forEach(b=>b.onclick=()=>ioAdd(b.dataset.k));
+}
+function drawIo(all,by){
+  all=all||poLines();if(!by){by={};analyze().rows.forEach(r=>by[r.id]=r)}
+  const c=C(),days=RAW.days,pd=all.map(l=>l.dt).filter(Boolean).sort(),sEnd=days[days.length-1];
+  if(IO.preset!=null){
+    if(IO.preset===0&&pd.length){IO.from=pd[0];IO.to=pd[pd.length-1]}
+    else{  // quick picks stay inside the dates both the PO dump and the sales uploads cover, so the two sides are comparable
+      const end=pd.length&&pd[pd.length-1]<sEnd?pd[pd.length-1]:sEnd,start=pd.length&&pd[0]>days[0]?pd[0]:days[0],from=addDays(end,-((IO.preset||30)-1));
+      IO.to=end;IO.from=from<start?start:from}
+  }
+  $("ioFrom").value=IO.from;$("ioTo").value=IO.to;
+  document.querySelectorAll("#ioPresets button").forEach(b=>b.setAttribute("aria-pressed",String(IO.preset===+b.dataset.k)));
+  const cat=ioCatalog(all),nameOf={};cat.forEach(o=>nameOf[o.id]=by[o.id]?.name||o.name);
+  IO.sel=IO.sel.filter(id=>nameOf[id]);
+  $("ioChips").innerHTML=IO.sel.map((id,i)=>`<span class="sel"><i style="background:${c[i%12]}"></i>${esc(nameOf[id])}<button type="button" data-k="${esc(id)}" aria-label="Remove ${esc(nameOf[id])}">×</button></span>`).join("");
+  $("ioChips").querySelectorAll("button").forEach(b=>b.onclick=()=>{IO.sel=IO.sel.filter(x=>x!==b.dataset.k);ioSave();drawIo()});
+  const f=IO.from,t=IO.to;
+  if(!f||!t||f>t){$("ioNote").textContent="Pick a From and To date.";$("ioTable").innerHTML="";mk("ioC",{type:"bar",data:{labels:[],datasets:[]}});return}
+  const sel=new Set(IO.sel),di=days.map((d,i)=>d>=f&&d<=t?i:-1).filter(i=>i>=0),nDays=Math.round((Date.parse(t)-Date.parse(f))/864e5)+1;
+  const R={},row=id=>R[id]??={id,name:nameOf[id]||id,pos:new Set(),q:0,asn:0,grn:0,pend:0,sold:0};
+  const inDay={},outDay={};
+  all.forEach(l=>{if(l.cls==="cancelled"||!l.dt||l.dt<f||l.dt>t||(sel.size&&!sel.has(l.sku)))return;
+    const o=row(l.sku);o.pos.add(l.no);o.q+=l.q;o.asn+=l.asn;o.grn+=l.grn;if(l.cls==="open")o.pend+=Math.max(0,l.q-l.grn);inDay[l.dt]=(inDay[l.dt]||0)+l.grn});
+  RAW.skus.forEach(s=>{if(sel.size&&!sel.has(s.id))return;let u=0;di.forEach(i=>{u+=s.q[i];outDay[days[i]]=(outDay[days[i]]||0)+s.q[i]});if(u||R[s.id])row(s.id).sold+=u});
+  IO.sel.forEach(id=>row(id));
+  const rows=Object.values(R).map(o=>({...o,npo:o.pos.size,net:o.grn-o.sold,ratio:o.sold>0?o.grn/o.sold:null,dcov:o.sold>0&&di.length?o.grn/(o.sold/di.length):null,stock:by[o.id]?.stock??null}));
+  rows.sort((a,b)=>{const x=a[IO.k],y=b[IO.k];if(x==null)return 1;if(y==null)return-1;return(typeof x==="string"?x.localeCompare(y):x-y)*IO.d});
+  const S=k=>rows.reduce((a,r)=>a+(r[k]||0),0),tG=S("grn"),tS=S("sold");
+  $("ioNote").textContent=`${rows.length} SKU${rows.length===1?"":"s"}${sel.size?" picked":" with POs or sales"}, ${fd(f)} to ${fd(t)} (${nDays} day${nDays>1?"s":""}). Inward is GRN quantity on POs raised in these dates: the PO dump has no GRN date, so received units are counted on their PO date. Outward is units sold from the daily sales uploads${di.length<nDays?`, which cover ${di.length} of these ${nDays} days (sales run ${fd(days[0])} to ${fd(sEnd)})`:""}.${pd.length&&(f<pd[0]||t>pd[pd.length-1])?` The PO dump only covers POs raised ${fd(pd[0])} to ${fd(pd[pd.length-1])}, so inward is missing outside those dates.`:""} Still to receive is open PO quantity not yet GRN'd. Days of sales received is GRN divided by average daily units sold. Cancelled POs are left out. Click a heading to sort.`;
+  const cols=[["name","SKU",1],["npo","POs"],["q","PO qty"],["asn","Shipped (ASN)"],["grn","Inward (GRN)"],["pend","Still to receive"],["sold","Outward (sold)"],["net","Net (in − out)"],["ratio","In ÷ out"],["dcov","Days of sales received"],["stock","Zepto stock now"]];
+  const sgnU=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${num(Math.abs(x))}</span>`;
+  $("ioTable").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" style="cursor:pointer">${k[1]}${IO.k===k[0]?(IO.d>0?" ▲":" ▼"):""}</th>`).join("")}<th class="l">Con/Dis</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td>${r.npo}</td><td>${num(r.q)}</td><td>${num(r.asn)}</td><td>${num(r.grn)}</td><td>${num(r.pend)}</td><td>${num(r.sold)}</td><td>${sgnU(r.net)}</td><td>${r.ratio==null?"n/a":r.ratio.toFixed(2)+"x"}</td><td>${r.dcov==null?"n/a":(Math.round(r.dcov*10)/10).toLocaleString("en-IN")}</td><td>${r.stock==null?"n/a":num(r.stock)}</td><td class="l">${listChip(r.id)}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+1}">No POs or sales for these SKUs in these dates.</td></tr>`}</tbody>${rows.length?`<tfoot><tr class="tot"><td class="n">Total, ${rows.length} SKU${rows.length===1?"":"s"}</td><td>${new Set(rows.flatMap(r=>[...r.pos])).size}</td><td>${num(S("q"))}</td><td>${num(S("asn"))}</td><td>${num(tG)}</td><td>${num(S("pend"))}</td><td>${num(tS)}</td><td>${sgnU(tG-tS)}</td><td>${tS>0?(tG/tS).toFixed(2)+"x":"n/a"}</td><td>${tS>0&&di.length?(Math.round(tG/(tS/di.length)*10)/10).toLocaleString("en-IN"):"n/a"}</td><td></td><td></td></tr></tfoot>`:""}</table>`;
+  $("ioTable").querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;IO.d=IO.k===k?-IO.d:(k==="name"?1:-1);IO.k=k;ioSave();drawIo()});
+  const dl=[];for(let d=f;d<=t;d=addDays(d,1))dl.push(d);
+  mk("ioC",{type:"bar",data:{labels:dl.map(fd),datasets:[{label:"Outward (sold)",data:dl.map(d=>outDay[d]??(days.includes(d)?0:null)),backgroundColor:c[1],borderRadius:3},{label:"Inward (GRN, by PO date)",data:dl.map(d=>inDay[d]||0),backgroundColor:c[2],borderRadius:3}]},
+    options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.raw==null?"no sales data":num(x.raw))}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
+  window.__ioCsv=()=>{const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+    return"﻿"+["SKU ID,SKU,POs,PO qty,Shipped (ASN),Inward (GRN),Still to receive,Outward (sold),Net,In / out,Days of sales received,Zepto stock now,Con/Dis",...rows.map(r=>[qq(r.id),qq(r.name),r.npo,r.q,r.asn,r.grn,r.pend,r.sold,r.net,r.ratio==null?"":r.ratio.toFixed(2),r.dcov==null?"":r.dcov.toFixed(1),r.stock??"",qq((GROW.listing||{})[r.id]||"")].join(","))].join("\n")};
 }
 async function uploadPo(file){
   const msg=$("poMsg");msg.style.color="";msg.textContent="Uploading "+file.name+"...";
@@ -1662,6 +1727,14 @@ $("poQ").oninput=e=>{PO.q=e.target.value;drawPo()};
 $("poStat").onchange=e=>{PO.stat=e.target.value;drawPo()};
 const dlCsv=(text,name)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $("poNeedDl").onclick=()=>{if(window.__poNeedCsv)dlCsv(window.__poNeedCsv(),`Zepto_PO_to_ship_${poToday()}.csv`)};
+$("ioFrom").onchange=e=>{IO.from=e.target.value;IO.preset=null;ioSave();drawIo()};
+$("ioTo").onchange=e=>{IO.to=e.target.value;IO.preset=null;ioSave();drawIo()};
+document.querySelectorAll("#ioPresets button").forEach(b=>b.onclick=()=>{IO.preset=+b.dataset.k;ioSave();drawIo()});
+$("ioQ").oninput=ioSugg;$("ioQ").onfocus=ioSugg;
+$("ioQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const b=$("ioSugg").querySelector("button");if(b)b.click()}else if(e.key==="Escape"){$("ioSugg").hidden=true}};
+document.addEventListener("click",e=>{if(!e.target.closest("#ioQ")&&!e.target.closest("#ioSugg"))$("ioSugg").hidden=true});
+$("ioClear").onclick=()=>{IO.sel=[];ioSave();drawIo()};
+$("ioDl").onclick=()=>{if(window.__ioCsv)dlCsv(window.__ioCsv(),`Zepto_inward_vs_outward_${IO.from}_to_${IO.to}.csv`)};
 $("poOpenDl").onclick=()=>{if(window.__poOpenCsv)dlCsv(window.__poOpenCsv(),`Zepto_open_PO_lines_${poToday()}.csv`)};
 $("invQ").oninput=e=>{IV.q=e.target.value;drawInv()};
 $("invCat").onchange=e=>{IV.cat=e.target.value;drawInv()};
