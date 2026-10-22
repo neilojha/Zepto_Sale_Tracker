@@ -273,6 +273,9 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
       <div class="tool" style="margin:6px 0 4px"><span>From</span><input type="date" id="ioFrom" aria-label="From date"><span>to</span><input type="date" id="ioTo" aria-label="To date">
         <div class="chips" id="ioPresets"><button type="button" data-k="7">Last 7 days</button><button type="button" data-k="14">Last 14 days</button><button type="button" data-k="30">Last 30 days</button><button type="button" data-k="0">All PO dates</button></div></div>
       <div class="tool" style="margin:6px 0 4px"><div class="picker"><input type="search" id="ioQ" placeholder="Add SKUs to compare (blank = all)" autocomplete="off" aria-label="Search a SKU to add"><div class="sugg" id="ioSugg" hidden></div></div>
+        <select id="ioView" aria-label="Inward vs outward view"><option value="">All SKUs</option><option value="in">Inward more than outward</option><option value="out">Outward more than inward</option><option value="noin">Sold, nothing received</option><option value="noout">Received, nothing sold</option></select>
+        <select id="ioCat" aria-label="Category"></select>
+        <select id="ioLst" aria-label="Con/Dis"><option value="">All Con/Dis</option><option value="Continue">Con</option><option value="Discontinue">Dis</option><option value="none">Not in sheet</option></select>
         <button class="btn" id="ioClear" type="button">Clear SKUs</button><button class="btn" id="ioDl" type="button">Download (CSV)</button></div>
       <div class="chips" id="ioChips" style="margin-top:8px"></div>
       <div class="note" id="ioNote" style="margin-top:8px"></div>
@@ -1431,7 +1434,8 @@ function drawPo(){
 }
 // Inward (GRN on our POs) against outward (units sold) per SKU for a date range. The PO dump has no GRN date,
 // so received units are counted on their PO date.
-let IO={from:"",to:"",preset:30,sel:[],k:"sold",d:-1};
+let IO={from:"",to:"",preset:30,sel:[],k:"sold",d:-1,view:"",cat:"",lst:""};
+const IO_VIEW={in:r=>r.grn>r.sold,out:r=>r.sold>r.grn,noin:r=>r.sold>0&&r.grn===0,noout:r=>r.grn>0&&r.sold===0};
 try{const p=JSON.parse(localStorage.getItem("zio"));if(p)IO={...IO,...p}}catch(e){}
 const ioSave=()=>{try{localStorage.setItem("zio",JSON.stringify(IO))}catch(e){}};
 function ioCatalog(all){
@@ -1464,25 +1468,31 @@ function drawIo(all,by){
   const f=IO.from,t=IO.to;
   if(!f||!t||f>t){$("ioNote").textContent="Pick a From and To date.";$("ioTable").innerHTML="";mk("ioC",{type:"bar",data:{labels:[],datasets:[]}});return}
   const sel=new Set(IO.sel),di=days.map((d,i)=>d>=f&&d<=t?i:-1).filter(i=>i>=0),nDays=Math.round((Date.parse(t)-Date.parse(f))/864e5)+1;
-  const R={},row=id=>R[id]??={id,name:nameOf[id]||id,pos:new Set(),q:0,asn:0,grn:0,pend:0,sold:0};
-  const inDay={},outDay={};
+  fillCatSelect($("ioCat"),IO.cat);$("ioView").value=IO.view;$("ioLst").value=IO.lst;
+  const catOf={};RAW.skus.forEach(s=>catOf[s.id]=s.cat);
+  const R={},row=id=>R[id]??={id,name:nameOf[id]||id,cat:catOf[id]||"Unmapped",pos:new Set(),q:0,asn:0,grn:0,pend:0,sold:0,inD:{},outD:{}};
   all.forEach(l=>{if(l.cls==="cancelled"||!l.dt||l.dt<f||l.dt>t||(sel.size&&!sel.has(l.sku)))return;
-    const o=row(l.sku);o.pos.add(l.no);o.q+=l.q;o.asn+=l.asn;o.grn+=l.grn;if(l.cls==="open")o.pend+=Math.max(0,l.q-l.grn);inDay[l.dt]=(inDay[l.dt]||0)+l.grn});
-  RAW.skus.forEach(s=>{if(sel.size&&!sel.has(s.id))return;let u=0;di.forEach(i=>{u+=s.q[i];outDay[days[i]]=(outDay[days[i]]||0)+s.q[i]});if(u||R[s.id])row(s.id).sold+=u});
+    const o=row(l.sku);o.pos.add(l.no);o.q+=l.q;o.asn+=l.asn;o.grn+=l.grn;if(l.cls==="open")o.pend+=Math.max(0,l.q-l.grn);o.inD[l.dt]=(o.inD[l.dt]||0)+l.grn});
+  RAW.skus.forEach(s=>{if(sel.size&&!sel.has(s.id))return;let u=0;di.forEach(i=>u+=s.q[i]);if(!u&&!R[s.id])return;const o=row(s.id);o.sold+=u;di.forEach(i=>{if(s.q[i])o.outD[days[i]]=(o.outD[days[i]]||0)+s.q[i]})});
   IO.sel.forEach(id=>row(id));
-  const rows=Object.values(R).map(o=>({...o,npo:o.pos.size,net:o.grn-o.sold,ratio:o.sold>0?o.grn/o.sold:null,dcov:o.sold>0&&di.length?o.grn/(o.sold/di.length):null,stock:by[o.id]?.stock??null}));
+  const vf=IO_VIEW[IO.view];
+  const rows=Object.values(R).filter(o=>catMatch(o.cat,IO.cat)&&lstMatch((GROW.listing||{})[o.id]||"",IO.lst)&&(!vf||vf(o)))
+    .map(o=>({...o,npo:o.pos.size,net:o.grn-o.sold,ratio:o.sold>0?o.grn/o.sold:null,dcov:o.sold>0&&di.length?o.grn/(o.sold/di.length):null,stock:by[o.id]?.stock??null}));
+  const inDay={},outDay={};di.forEach(i=>outDay[days[i]]=0);
+  rows.forEach(r=>{for(const d in r.inD)inDay[d]=(inDay[d]||0)+r.inD[d];for(const d in r.outD)outDay[d]=(outDay[d]||0)+r.outD[d]});
   rows.sort((a,b)=>{const x=a[IO.k],y=b[IO.k];if(x==null)return 1;if(y==null)return-1;return(typeof x==="string"?x.localeCompare(y):x-y)*IO.d});
   const S=k=>rows.reduce((a,r)=>a+(r[k]||0),0),tG=S("grn"),tS=S("sold");
-  $("ioNote").textContent=`${rows.length} SKU${rows.length===1?"":"s"}${sel.size?" picked":" with POs or sales"}, ${fd(f)} to ${fd(t)} (${nDays} day${nDays>1?"s":""}). Inward is GRN quantity on POs raised in these dates: the PO dump has no GRN date, so received units are counted on their PO date. Outward is units sold from the daily sales uploads${di.length<nDays?`, which cover ${di.length} of these ${nDays} days (sales run ${fd(days[0])} to ${fd(sEnd)})`:""}.${pd.length&&(f<pd[0]||t>pd[pd.length-1])?` The PO dump only covers POs raised ${fd(pd[0])} to ${fd(pd[pd.length-1])}, so inward is missing outside those dates.`:""} Still to receive is open PO quantity not yet GRN'd. Days of sales received is GRN divided by average daily units sold. Cancelled POs are left out. Click a heading to sort.`;
+  const vLbl=IO.view?` · ${$("ioView").selectedOptions[0].textContent.toLowerCase()}`:"";
+  $("ioNote").textContent=`${rows.length} SKU${rows.length===1?"":"s"}${sel.size?" picked":" with POs or sales"}${vLbl}, ${fd(f)} to ${fd(t)} (${nDays} day${nDays>1?"s":""}). Inward is GRN quantity on POs raised in these dates: the PO dump has no GRN date, so received units are counted on their PO date. Outward is units sold from the daily sales uploads${di.length<nDays?`, which cover ${di.length} of these ${nDays} days (sales run ${fd(days[0])} to ${fd(sEnd)})`:""}.${pd.length&&(f<pd[0]||t>pd[pd.length-1])?` The PO dump only covers POs raised ${fd(pd[0])} to ${fd(pd[pd.length-1])}, so inward is missing outside those dates.`:""} Still to receive is open PO quantity not yet GRN'd. Days of sales received is GRN divided by average daily units sold. Cancelled POs are left out. Click a heading to sort.`;
   const cols=[["name","SKU",1],["npo","POs"],["q","PO qty"],["asn","Shipped (ASN)"],["grn","Inward (GRN)"],["pend","Still to receive"],["sold","Outward (sold)"],["net","Net (in − out)"],["ratio","In ÷ out"],["dcov","Days of sales received"],["stock","Zepto stock now"]];
   const sgnU=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${num(Math.abs(x))}</span>`;
-  $("ioTable").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" style="cursor:pointer">${k[1]}${IO.k===k[0]?(IO.d>0?" ▲":" ▼"):""}</th>`).join("")}<th class="l">Con/Dis</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td>${r.npo}</td><td>${num(r.q)}</td><td>${num(r.asn)}</td><td>${num(r.grn)}</td><td>${num(r.pend)}</td><td>${num(r.sold)}</td><td>${sgnU(r.net)}</td><td>${r.ratio==null?"n/a":r.ratio.toFixed(2)+"x"}</td><td>${r.dcov==null?"n/a":(Math.round(r.dcov*10)/10).toLocaleString("en-IN")}</td><td>${r.stock==null?"n/a":num(r.stock)}</td><td class="l">${listChip(r.id)}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+1}">No POs or sales for these SKUs in these dates.</td></tr>`}</tbody>${rows.length?`<tfoot><tr class="tot"><td class="n">Total, ${rows.length} SKU${rows.length===1?"":"s"}</td><td>${new Set(rows.flatMap(r=>[...r.pos])).size}</td><td>${num(S("q"))}</td><td>${num(S("asn"))}</td><td>${num(tG)}</td><td>${num(S("pend"))}</td><td>${num(tS)}</td><td>${sgnU(tG-tS)}</td><td>${tS>0?(tG/tS).toFixed(2)+"x":"n/a"}</td><td>${tS>0&&di.length?(Math.round(tG/(tS/di.length)*10)/10).toLocaleString("en-IN"):"n/a"}</td><td></td><td></td></tr></tfoot>`:""}</table>`;
+  $("ioTable").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" style="cursor:pointer">${k[1]}${IO.k===k[0]?(IO.d>0?" ▲":" ▼"):""}</th>`).join("")}<th class="l">Con/Dis</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td>${r.npo}</td><td>${num(r.q)}</td><td>${num(r.asn)}</td><td>${num(r.grn)}</td><td>${num(r.pend)}</td><td>${num(r.sold)}</td><td>${sgnU(r.net)}</td><td>${r.ratio==null?"n/a":r.ratio.toFixed(2)+"x"}</td><td>${r.dcov==null?"n/a":(Math.round(r.dcov*10)/10).toLocaleString("en-IN")}</td><td>${r.stock==null?"n/a":num(r.stock)}</td><td class="l">${listChip(r.id)}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+1}">No SKUs match these filters and dates.</td></tr>`}</tbody>${rows.length?`<tfoot><tr class="tot"><td class="n">Total, ${rows.length} SKU${rows.length===1?"":"s"}</td><td>${new Set(rows.flatMap(r=>[...r.pos])).size}</td><td>${num(S("q"))}</td><td>${num(S("asn"))}</td><td>${num(tG)}</td><td>${num(S("pend"))}</td><td>${num(tS)}</td><td>${sgnU(tG-tS)}</td><td>${tS>0?(tG/tS).toFixed(2)+"x":"n/a"}</td><td>${tS>0&&di.length?(Math.round(tG/(tS/di.length)*10)/10).toLocaleString("en-IN"):"n/a"}</td><td></td><td></td></tr></tfoot>`:""}</table>`;
   $("ioTable").querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;IO.d=IO.k===k?-IO.d:(k==="name"?1:-1);IO.k=k;ioSave();drawIo()});
   const dl=[];for(let d=f;d<=t;d=addDays(d,1))dl.push(d);
   mk("ioC",{type:"bar",data:{labels:dl.map(fd),datasets:[{label:"Outward (sold)",data:dl.map(d=>outDay[d]??(days.includes(d)?0:null)),backgroundColor:c[1],borderRadius:3},{label:"Inward (GRN, by PO date)",data:dl.map(d=>inDay[d]||0),backgroundColor:c[2],borderRadius:3}]},
     options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.raw==null?"no sales data":num(x.raw))}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
   window.__ioCsv=()=>{const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
-    return"﻿"+["SKU ID,SKU,POs,PO qty,Shipped (ASN),Inward (GRN),Still to receive,Outward (sold),Net,In / out,Days of sales received,Zepto stock now,Con/Dis",...rows.map(r=>[qq(r.id),qq(r.name),r.npo,r.q,r.asn,r.grn,r.pend,r.sold,r.net,r.ratio==null?"":r.ratio.toFixed(2),r.dcov==null?"":r.dcov.toFixed(1),r.stock??"",qq((GROW.listing||{})[r.id]||"")].join(","))].join("\n")};
+    return"﻿"+["SKU ID,SKU,Category,POs,PO qty,Shipped (ASN),Inward (GRN),Still to receive,Outward (sold),Net,In / out,Days of sales received,Zepto stock now,Con/Dis",...rows.map(r=>[qq(r.id),qq(r.name),qq(r.cat),r.npo,r.q,r.asn,r.grn,r.pend,r.sold,r.net,r.ratio==null?"":r.ratio.toFixed(2),r.dcov==null?"":r.dcov.toFixed(1),r.stock??"",qq((GROW.listing||{})[r.id]||"")].join(","))].join("\n")};
 }
 async function uploadPo(file){
   const msg=$("poMsg");msg.style.color="";msg.textContent="Uploading "+file.name+"...";
@@ -1734,6 +1744,9 @@ $("ioQ").oninput=ioSugg;$("ioQ").onfocus=ioSugg;
 $("ioQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const b=$("ioSugg").querySelector("button");if(b)b.click()}else if(e.key==="Escape"){$("ioSugg").hidden=true}};
 document.addEventListener("click",e=>{if(!e.target.closest("#ioQ")&&!e.target.closest("#ioSugg"))$("ioSugg").hidden=true});
 $("ioClear").onclick=()=>{IO.sel=[];ioSave();drawIo()};
+$("ioView").onchange=e=>{IO.view=e.target.value;ioSave();drawIo()};
+$("ioCat").onchange=e=>{IO.cat=e.target.value;ioSave();drawIo()};
+$("ioLst").onchange=e=>{IO.lst=e.target.value;ioSave();drawIo()};
 $("ioDl").onclick=()=>{if(window.__ioCsv)dlCsv(window.__ioCsv(),`Zepto_inward_vs_outward_${IO.from}_to_${IO.to}.csv`)};
 $("poOpenDl").onclick=()=>{if(window.__poOpenCsv)dlCsv(window.__poOpenCsv(),`Zepto_open_PO_lines_${poToday()}.csv`)};
 $("invQ").oninput=e=>{IV.q=e.target.value;drawInv()};
