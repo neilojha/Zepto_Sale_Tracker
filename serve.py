@@ -5,7 +5,7 @@ Run live:               set MONGODB_URI and DASHBOARD_PASSWORD, and the host set
 """
 import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid, math
 import pandas as pd
-from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS, PO_COLS, PO_NUM
+from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS, PO_COLS, PO_NUM, GRN_COLS, GRN_NUM
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STORE = make_store(ROOT)
@@ -576,6 +576,50 @@ def upload_po(raw):
                 statuses=df["status"].value_counts().to_dict(), unmatched_count=len(unmatched), unmatched=unmatched[:8])
 
 
+GRN_ALIASES = {"grn_code": ["grncode", "grnno", "grnnumber", "grnid"],
+               "grn_date": ["grndate", "receiveddate", "receivingdate", "inwarddate"],
+               "po_number": ["pocode", "pono", "ponumber", "po"],
+               "po_date": ["pocreateddate", "podate"],
+               "expiry_date": ["poexpirydate", "expirydate"],
+               "location": ["tostorename", "dellocation", "deliverylocation", "location", "warehouse", "storename"],
+               "sku_id": ["skuid", "sku", "productvariantid", "zeptoskuid"],
+               "product_name": ["productname", "skudesc", "skuname"],
+               "po_qty": ["poquantity", "poqty"],
+               "asn_qty": ["asnquantity", "asnqty"],
+               "grn_qty": ["grnquantity", "grnqty", "receivedqty", "receivedquantity"],
+               "asn_date": ["asndate"],
+               "cost_price": ["costprice", "landingcost", "unitcost"],
+               "amount": ["totalamount"]}
+
+
+def upload_grn(raw):
+    """Zepto GRN report: one row per received PO line with its GRN date. Rows are matched to PO lines by PO number
+    and SKU on the dashboard. Each GRN code in the file replaces its older copy."""
+    df = _map_columns(_read_any(raw), GRN_ALIASES, ("po_number", "sku_id", "grn_qty", "grn_date"), "GRN")
+    df["po_number"] = df["po_number"].map(_sid)
+    df = df[df["po_number"] != ""].copy()
+    for c in ("grn_date", "po_date", "expiry_date", "asn_date"):
+        df[c] = _when(df[c]).dt.strftime("%Y-%m-%d").fillna("") if c in df.columns else ""
+    df = df[df["grn_date"] != ""].copy()
+    if not len(df):
+        raise ValueError("No rows with a PO number and a GRN date were found.")
+    for c in GRN_NUM:
+        df[c] = _num(df[c]) if c in df.columns else 0.0
+    for c in ("location", "product_name"):
+        df[c] = df[c].fillna("").astype(str).str.strip() if c in df.columns else ""
+    # a report without GRN codes still replaces cleanly: one code per PO and GRN date
+    code = df["grn_code"].map(_sid) if "grn_code" in df.columns else pd.Series("", index=df.index)
+    df["grn_code"] = [c or f"{p}|{d}" for c, p, d in zip(code, df["po_number"], df["grn_date"])]
+    known = {k.lower(): k for k in set(STORE.facts().names.index) | set(STORE.master()["sku_id"])}
+    df["sku_id"] = [known.get(i.lower(), i.lower()) for i in df["sku_id"].map(_sid)]
+    STORE.merge_grn(df[GRN_COLS])
+    in_po = set(STORE.po()["po_number"])
+    pos = set(df["po_number"])
+    unmatched = sorted(set(df.loc[~df["sku_id"].isin(set(known.values())), "product_name"]))
+    return dict(lines=len(df), grns=int(df["grn_code"].nunique()), pos=len(pos), in_po=len(pos & in_po), first=df["grn_date"].min(), last=df["grn_date"].max(),
+                units=float(df["grn_qty"].sum()), unmatched_count=len(unmatched), unmatched=unmatched[:8])
+
+
 LISTING_ALIASES = {"sku_id": ["productvariantid"] + SKU_NAMES, "product_name": ["productname", "skuname", "name"], "status": ["status", "listingstatus"]}
 
 
@@ -654,7 +698,10 @@ def growth_payload():
     # PO lines: [PO no., PO date, expiry, status, location, sku_id, SKU desc, qty, ASN qty, GRN qty, landing cost]
     po = [[r.po_number, r.po_date, r.expiry_date, r.status, r.location, r.sku_id, r.product_name, float(r.qty), float(r.asn_qty),
            float(r.grn_qty), float(r.landing_cost)] for r in STORE.po().itertuples()]
-    return dict(po=po, perf=perf, perfDate=pdates[-1] if pdates else "", ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
+    # GRN lines: [GRN code, GRN date, PO no., PO date, expiry, location, sku_id, product name, PO qty, ASN qty, GRN qty, cost price]
+    grn = [[r.grn_code, r.grn_date, r.po_number, r.po_date, r.expiry_date, r.location, r.sku_id, r.product_name, float(r.po_qty),
+            float(r.asn_qty), float(r.grn_qty), float(r.cost_price)] for r in STORE.grn().itertuples()]
+    return dict(po=po, grn=grn,perf=perf, perfDate=pdates[-1] if pdates else "", ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
                       round(float(r.clicks), 2), round(float(r.orders), 3), "s" if r.level == "sku" else "c"] for r in a.itertuples()], adsStatus=status,
                 invDates=dates, invLatest=latest, invHist=hist, listing={r.sku_id: r.status for r in STORE.listing().itertuples()}, actions=STORE.actions().to_dict("records"))
 
@@ -776,7 +823,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if not self.authorized():
             return
         route = self.path.split("?")[0]
-        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/performance/upload", "/api/listing/upload", "/api/po/upload", "/api/actions"):
+        if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/performance/upload", "/api/listing/upload", "/api/po/upload", "/api/grn/upload", "/api/actions"):
             return self._json({"error": "not found"}, 404)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -798,6 +845,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"ok": True, **upload_listing(raw)})
             if route == "/api/po/upload":
                 return self._json({"ok": True, **upload_po(raw)})
+            if route == "/api/grn/upload":
+                return self._json({"ok": True, **upload_grn(raw)})
             if route == "/api/actions":
                 b = json.loads(raw)
                 if b.get("action") == "delete":

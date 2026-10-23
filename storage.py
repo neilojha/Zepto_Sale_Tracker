@@ -30,6 +30,10 @@ PERF_COLS = ["date", "sku_id", "product_name", "availability", "view_to_order", 
 PO_COLS = ["po_number", "po_date", "expiry_date", "status", "location", "vendor", "sku_id", "sku_code", "ean", "product_name",
            "mrp", "landing_cost", "qty", "asn_qty", "grn_qty", "amount"]
 PO_NUM = ("mrp", "landing_cost", "qty", "asn_qty", "grn_qty", "amount")
+# Zepto GRN report: one row per received PO line, with the GRN date and code. Matched to PO lines by PO number and SKU.
+GRN_COLS = ["grn_code", "grn_date", "po_number", "po_date", "expiry_date", "location", "sku_id", "product_name",
+            "po_qty", "asn_qty", "grn_qty", "asn_date", "cost_price", "amount"]
+GRN_NUM = ("po_qty", "asn_qty", "grn_qty", "cost_price", "amount")
 ACT_COLS = ["id", "week_start", "sku_id", "product_name", "issue_type", "root_cause", "proposed_action", "expected_impact",
             "owner", "due_date", "status", "actual_impact", "learning", "created"]
 
@@ -102,7 +106,7 @@ class CsvStore:
         d = os.environ.get("DATA_DIR") or os.path.join(root, "data")
         self.ads_f, self.inv_f, self.act_f = (os.path.join(d, n) for n in ("ads_all.csv", "inventory_all.csv", "actions.csv"))
         self.listing_f, self.perf_f = os.path.join(d, "listing.csv"), os.path.join(d, "perf_all.csv")
-        self.po_f = os.path.join(d, "po_all.csv")
+        self.po_f, self.grn_f = os.path.join(d, "po_all.csv"), os.path.join(d, "grn_all.csv")
         self.sales, self.master_f, self.hist_f = (os.path.join(d, n) for n in ("sales_all.csv", "master_prices.csv", "monthly_history.csv"))
         self.log_f, self.backups = os.path.join(d, "mapping_log.csv"), os.path.join(d, "backups")
         self.lock = threading.Lock()
@@ -188,17 +192,27 @@ class CsvStore:
     def merge_perf(self, new):
         return self._merge_dated(self.perf_f, PERF_COLS, (), new)
 
+    def _merge_keyed(self, path, cols, num, new, key):
+        """Rows whose key (PO number, GRN code) is in the upload are replaced by the upload; all other rows are kept."""
+        new = _shape(new.copy(), cols, num)
+        with self.lock:
+            kept = self._tbl(path, cols, num)
+            kept = kept[~kept[key].isin(set(new[key]))]
+            self._atomic(pd.concat([kept, new], ignore_index=True), path)
+        return sorted(set(new[key]))
+
     def po(self):
         return self._tbl(self.po_f, PO_COLS, PO_NUM)
 
     def merge_po(self, new):
         """Every PO in the upload replaces that PO's old lines (status, ASN and GRN move on); other POs are kept."""
-        new = _shape(new.copy(), PO_COLS, PO_NUM)
-        with self.lock:
-            kept = self.po()
-            kept = kept[~kept["po_number"].isin(set(new["po_number"]))]
-            self._atomic(pd.concat([kept, new], ignore_index=True), self.po_f)
-        return sorted(set(new["po_number"]))
+        return self._merge_keyed(self.po_f, PO_COLS, PO_NUM, new, "po_number")
+
+    def grn(self):
+        return self._tbl(self.grn_f, GRN_COLS, GRN_NUM)
+
+    def merge_grn(self, new):
+        return self._merge_keyed(self.grn_f, GRN_COLS, GRN_NUM, new, "grn_code")
 
     def listing(self):
         return self._tbl(self.listing_f, LISTING_COLS)
@@ -258,6 +272,7 @@ class MongoStore:
         self.db.listing.create_index([("sku_id", 1)], unique=True)
         self.db.perf.create_index([("date", 1), ("sku_id", 1)])
         self.db.po.create_index([("po_number", 1)])
+        self.db.grn.create_index([("grn_code", 1)])
 
     def ping(self):
         self.db.command("ping")
@@ -346,18 +361,27 @@ class MongoStore:
     def merge_perf(self, new):
         return self._merge_dated(self.db.perf, PERF_COLS, (), new)
 
+    def _merge_keyed(self, coll, cols, num, new, key):
+        new = _shape(new.copy(), cols, num)
+        keys, batch = sorted(set(new[key])), uuid.uuid4().hex
+        docs = [dict(r, batch=batch) for r in new.to_dict("records")]
+        with self.lock:
+            for i in range(0, len(docs), 5000):
+                coll.insert_many(docs[i:i + 5000])
+            coll.delete_many({key: {"$in": keys}, "batch": {"$ne": batch}})  # new rows are in, now drop the old ones
+        return keys
+
     def po(self):
         return self._rows(self.db.po, PO_COLS, PO_NUM)
 
     def merge_po(self, new):
-        new = _shape(new.copy(), PO_COLS, PO_NUM)
-        pos, batch = sorted(set(new["po_number"])), uuid.uuid4().hex
-        docs = [dict(r, batch=batch) for r in new.to_dict("records")]
-        with self.lock:
-            for i in range(0, len(docs), 5000):
-                self.db.po.insert_many(docs[i:i + 5000])
-            self.db.po.delete_many({"po_number": {"$in": pos}, "batch": {"$ne": batch}})  # new lines are in, now drop the old ones
-        return pos
+        return self._merge_keyed(self.db.po, PO_COLS, PO_NUM, new, "po_number")
+
+    def grn(self):
+        return self._rows(self.db.grn, GRN_COLS, GRN_NUM)
+
+    def merge_grn(self, new):
+        return self._merge_keyed(self.db.grn, GRN_COLS, GRN_NUM, new, "grn_code")
 
     def listing(self):
         return self._rows(self.db.listing, LISTING_COLS)

@@ -199,4 +199,24 @@ def po_flow(store, label):
 
 oa, ob = po_flow(csv_copy, "CSV store"), po_flow(mongo2, "MongoDB store")
 same("CSV and MongoDB agree on POs", oa, ob)
+
+# ---- Zepto GRN report: one row per received PO line with its GRN date; a GRN code in a newer file replaces its rows ----
+def grn_flow(store, label):
+    serve.STORE = store
+    sid = next(x["id"] for x in serve.payload()["skus"] if sum(x["q"]) > 0)
+    head = "PO Code,PO Created Date,PO Expiry Date,To Store Name,SKU ID,Product Name,PO Quantity,ASN Quantity,GRN Quantity,ASN Date,GRN Date,GRN Code,Cost Price,Total Amount\n"
+    rep = (head + f"P2,2026-10-03T00:00:00Z,2026-11-15T23:59:59Z,GUR-SS,{sid.upper()},Thing - 1 pc,70,70,60,2026-10-05T00:00:00Z,2026-10-06T00:00:00Z,G1,479,28740\n"
+                  "P9,2026-09-20T00:00:00Z,2026-10-30T23:59:59Z,MUM-SS,NOT-A-SKU,Other - 1 pc,20,20,20,2026-09-25T00:00:00Z,2026-10-02T00:00:00Z,G2,179,3580\n").encode()
+    r = serve.upload_grn(rep); serve.upload_grn(rep)                       # uploading twice must not double count
+    assert (r["lines"], r["grns"], r["pos"], r["first"], r["last"], r["units"], r["unmatched_count"]) == (2, 2, 2, "2026-10-02", "2026-10-06", 80.0, 1), r
+    g = serve.growth_payload()["grn"]
+    assert len(g) == 2 and any(x[2] == "P2" and x[6] == sid and x[1] == "2026-10-06" and x[10] == 60 for x in g), g
+    serve.upload_grn((head + f"P2,2026-10-03T00:00:00Z,2026-11-15T23:59:59Z,GUR-SS,{sid},Thing - 1 pc,70,70,65,2026-10-05T00:00:00Z,2026-10-07T00:00:00Z,G1,479,31135\n").encode())
+    g = serve.growth_payload()["grn"]
+    assert len(g) == 2 and next(x for x in g if x[0] == "G1")[10] == 65, "a newer GRN code replaces its rows and keeps the others: " + str(g)
+    print("PASS " + label + ": GRN report (dates, SKU match, replace by GRN code)")
+    return sorted(g)
+
+ra, rb = grn_flow(csv_copy, "CSV store"), grn_flow(mongo2, "MongoDB store")
+same("CSV and MongoDB agree on GRNs", ra, rb)
 print("\nAll storage checks passed.")

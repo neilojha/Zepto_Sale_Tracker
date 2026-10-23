@@ -260,9 +260,10 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
 </div>
 
 <div class="tab" id="t-po" hidden>
-  <section style="margin-top:16px"><h2>Upload a PO dump</h2>
-    <div class="note">Zepto's PO download: PO No., PO Date, Status, Del Location, SKU, SKU Desc, Qty, ASN Quantity, GRN Quantity, Landing Cost and PO Expiry Date. Upload the latest dump whenever you like. Each PO in it replaces its older copy, so statuses, ASN and GRN stay current, and POs not in the file are kept.</div>
+  <section style="margin-top:16px"><h2>Upload PO and GRN reports</h2>
+    <div class="note"><b>PO dump:</b> Zepto's PO download (PO No., PO Date, Status, Del Location, SKU, Qty, ASN Quantity, GRN Quantity, Landing Cost, PO Expiry Date). <b>GRN report:</b> Zepto's GRN download (PO Code, SKU ID, PO, ASN and GRN Quantity, GRN Date, GRN Code, To Store Name). GRN lines are matched to PO lines by PO number and SKU: the GRN report's quantity and date win, and inward is counted on the GRN date. Upload either whenever you like; each PO or GRN in a file replaces its older copy and everything else is kept.</div>
     <div class="tool" style="margin:0"><label class="btn" for="poFile">Upload PO dump (.csv or .xlsx)</label><input id="poFile" type="file" accept=".csv,.xlsx" hidden>
+      <label class="btn" for="grnFile">Upload GRN report (.csv or .xlsx)</label><input id="grnFile" type="file" accept=".csv,.xlsx" hidden>
       <label>TAT for open POs <input type="number" id="poTat" min="1" max="60" step="1" style="width:64px" class="mapin num" aria-label="TAT in days"> days from PO date</label></div>
     <div class="note" id="poMsg" role="status" style="margin-top:8px"></div></section>
   <div class="tool" style="margin-top:12px"><span>PO date</span><input type="date" id="poFrom" aria-label="PO date from"><span>to</span><input type="date" id="poTo" aria-label="PO date to">
@@ -1356,14 +1357,32 @@ const poToday=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneO
 const dayN=d=>Math.round((Date.parse(d)-Date.parse(poToday()))/864e5);  // days from today, negative = in the past
 const leftHtml=x=>x==null?"n/a":x<0?`<span class="neg">${-x} day${x<-1?"s":""} late</span>`:x===0?'<span class="neg">due today</span>':`${x} day${x>1?"s":""} left`;
 const frHtml=x=>x==null?"n/a":`<span class="${x>=95?"pos":x<80?"neg":""}">${x.toFixed(1)}%</span>`;
+// PO lines from the PO dump, with the GRN report mapped on by PO number + SKU. When the GRN report has a PO, its quantities
+// and GRN date win (it is the newer, dated source) and a still-open status becomes GRN done. POs only in the GRN report
+// (older than the dump) are kept as "grnonly" lines: they count as inward, but not in fill rate, because the GRN report
+// leaves out lines that received nothing.
 function poLines(){
-  const today=poToday();
-  return(GROW.po||[]).map(([no,dt,ex,st,loc,sku,desc,q,asn,grn,lc])=>{
+  const today=poToday(),G={},gPO=new Set();
+  (GROW.grn||[]).forEach(([code,gd,no,pd,ex,loc,sku,desc,pq,asn,grn,cost])=>{
+    gPO.add(no);const k=no+"|"+sku,o=G[k]??={no,sku,grn:0,asn:0,pq,gd,pd,ex,loc,desc,cost};o.grn+=grn;o.asn=Math.max(o.asn,asn);if(gd>o.gd)o.gd=gd});
+  const seen=new Set();
+  const mk1=(no,dt,ex,st,loc,sku,desc,q,asn,grn,lc,gd,src)=>{
     const cancelled=/CANCEL/.test(st),done=/COMPLETE|GRN_DONE|CLOSED|EXPIRED|FULFIL/.test(st),expired=!cancelled&&!done&&ex&&ex<today;
-    const cls=cancelled?"cancelled":done||expired?"closed":"open",due=dt?addDays(dt,PO.tat):"";
-    return{no,dt,ex,st:expired?"EXPIRED":st,loc,sku,desc,q,asn,grn,lc,cls,age:dt?-dayN(dt):null,due,left:due?dayN(due):null,
+    const cls=src==="grn"?"grnonly":cancelled?"cancelled":done||expired?"closed":"open",due=dt?addDays(dt,PO.tat):"";
+    return{no,dt,ex,st:expired?"EXPIRED":st,loc,sku,desc,q,asn,grn,lc,gd,src,cls,age:dt?-dayN(dt):null,due,left:due?dayN(due):null,
       toShip:cls==="open"?Math.max(0,q-asn):0,transit:cls==="open"?Math.max(0,asn-grn):0};
+  };
+  const out=(GROW.po||[]).map(([no,dt,ex,st,loc,sku,desc,q,asn,grn,lc])=>{
+    const k=no+"|"+sku,g=G[k];seen.add(k);
+    if(gPO.has(no)&&!/CANCEL/.test(st)){
+      if(!/COMPLETE|GRN_DONE|CLOSED/.test(st))st="GRN_DONE";       // the GRN report shows it was received
+      if(g){grn=g.grn;asn=Math.max(asn,g.asn)}
+    }
+    return mk1(no,dt,ex,st,loc,sku,desc,q,asn,grn,lc,g?g.gd:"",g?"po+grn":"po");
   });
+  const inDump=new Set((GROW.po||[]).map(x=>x[0]));
+  Object.entries(G).forEach(([k,g])=>{if(!seen.has(k)&&!inDump.has(g.no))out.push(mk1(g.no,g.pd,g.ex,"GRN_DONE",g.loc,g.sku,g.desc,g.pq,g.asn,g.grn,g.cost,g.gd,"grn"))});
+  return out;
 }
 function drawPo(){
   const A=analyze(),c=C(),by={};A.rows.forEach(r=>by[r.id]=r);
@@ -1382,12 +1401,16 @@ function drawPo(){
   const closed=L.filter(l=>l.cls==="closed"),open=L.filter(l=>l.cls==="open"),canc=L.filter(l=>l.cls==="cancelled");
   const cq=S(closed,l=>l.q),cg=S(closed,l=>l.grn),fr=cq?cg/cq*100:null,cv=S(closed,l=>l.q*l.lc),cgv=S(closed,l=>l.grn*l.lc);
   const full=closed.filter(l=>l.grn>=l.q).length,lost=S(closed,l=>Math.max(0,l.asn-l.grn)),late=open.filter(l=>l.left!=null&&l.left<0&&l.toShip>0);
+  // actual PO-to-GRN days, one per PO, from the GRN report's dates
+  const tatOf=a=>{const m={};a.forEach(l=>{if(l.gd&&l.dt&&l.grn>0)m[l.no]=Math.max(m[l.no]??0,Math.round((Date.parse(l.gd)-Date.parse(l.dt))/864e5))});return Object.values(m).sort((x,y)=>x-y)};
+  const med=a=>a.length?a[Math.floor((a.length-1)/2)]:null,tats=tatOf(L),inTat=tats.filter(x=>x<=PO.tat).length;
   $("poKpis").innerHTML=kpi("Fill rate",fr==null?"n/a":fr.toFixed(1)+"%",`GRN ${num(cg)} of ${num(cq)} units on ${nPO(closed)} closed POs`,fr==null?"":fr>=95?"var(--good)":fr<80?"var(--bad)":"")+
     kpi("Value fill rate",cv?(cgv/cv*100).toFixed(1)+"%":"n/a",cv?`${inr(cgv)} of ${inr(cv)} at landing cost`:"")+
     kpi("Lines filled in full",closed.length?Math.round(full/closed.length*100)+"%":"n/a",`${num(full)} of ${num(closed.length)} closed PO lines`)+
     kpi("Open POs",String(nPO(open)),`${num(S(open,l=>l.toShip))} units to ship · ${num(S(open,l=>l.transit))} shipped, awaiting GRN`)+
     kpi("Past TAT",String(nPO(late)),late.length?`${num(S(late,l=>l.toShip))} units still to ship after ${PO.tat} days`:`nothing older than ${PO.tat} days left to ship`,late.length?"var(--bad)":"")+
     kpi("Shipped, not GRN'd",num(lost),"units on closed POs: ASN sent but not received")+
+    kpi("Received within TAT",tats.length?Math.round(inTat/tats.length*100)+"%":"n/a",tats.length?`${inTat} of ${tats.length} POs GRN'd within ${PO.tat} days · median ${med(tats)} days`:"upload a GRN report to measure",tats.length?(inTat/tats.length>=.9?"var(--good)":inTat/tats.length<.7?"var(--bad)":""):"")+
     kpi("Cancelled",String(nPO(canc)),`${num(S(canc,l=>l.q))} units, left out of fill rate`);
 
   // what to procure and ship: open lines by SKU
@@ -1427,10 +1450,10 @@ function drawPo(){
   $("poSku").innerHTML=`<table><thead><tr><th class="l">SKU</th><th>POs</th><th>PO qty</th><th>ASN qty</th><th>GRN qty</th><th>Fill rate</th><th>Not shipped</th><th>Shipped, not GRN'd</th><th>Lost value</th></tr></thead><tbody>${kr.length?kr.map(o=>`<tr><td class="n">${esc(o.name)}</td><td>${o.pos.size}</td><td>${num(o.q)}</td><td>${num(o.asn)}</td><td>${num(o.grn)}</td><td>${frHtml(o.q?o.grn/o.q*100:null)}</td><td>${num(o.ns)}</td><td>${num(o.nr)}</td><td>${inr(o.val)}</td></tr>`).join(""):'<tr><td class="n" colspan="9">No closed POs in this selection.</td></tr>'}</tbody></table>`;
 
   // by delivery location
-  const G={};L.forEach(l=>{const o=G[l.loc]??={loc:l.loc,pos:new Set(),q:0,g:0,open:new Set(),ship:0,late:0};
+  const G={};L.forEach(l=>{const o=G[l.loc]??={loc:l.loc,pos:new Set(),q:0,g:0,open:new Set(),ship:0,late:0,lines:[]};o.lines.push(l);
     if(l.cls==="closed"){o.pos.add(l.no);o.q+=l.q;o.g+=l.grn}if(l.cls==="open"){o.open.add(l.no);o.ship+=l.toShip;if(l.left!=null&&l.left<0)o.late+=l.toShip}});
-  const gr=Object.values(G).sort((a,b)=>b.late-a.late||b.ship-a.ship||(a.q?a.g/a.q:1)-(b.q?b.g/b.q:1));
-  $("poLocT").innerHTML=`<table><thead><tr><th class="l">Location</th><th>Closed POs</th><th>PO qty</th><th>GRN qty</th><th>Fill rate</th><th>Open POs</th><th>To ship</th><th>Past TAT</th></tr></thead><tbody>${gr.map(o=>`<tr><td class="l">${esc(o.loc)}</td><td>${o.pos.size}</td><td>${num(o.q)}</td><td>${num(o.g)}</td><td>${frHtml(o.q?o.g/o.q*100:null)}</td><td>${o.open.size}</td><td>${num(o.ship)}</td><td>${o.late?`<span class="neg">${num(o.late)}</span>`:"0"}</td></tr>`).join("")}</tbody></table>`;
+  const gr=Object.values(G).map(o=>({...o,tat:tatOf(o.lines)})).sort((a,b)=>b.late-a.late||b.ship-a.ship||(a.q?a.g/a.q:1)-(b.q?b.g/b.q:1));
+  $("poLocT").innerHTML=`<table><thead><tr><th class="l">Location</th><th>Closed POs</th><th>PO qty</th><th>GRN qty</th><th>Fill rate</th><th>Median days to GRN</th><th>Within TAT</th><th>Open POs</th><th>To ship</th><th>Past TAT</th></tr></thead><tbody>${gr.map(o=>{const w=o.tat.filter(x=>x<=PO.tat).length;return`<tr><td class="l">${esc(o.loc)}</td><td>${o.pos.size}</td><td>${num(o.q)}</td><td>${num(o.g)}</td><td>${frHtml(o.q?o.g/o.q*100:null)}</td><td>${o.tat.length?med(o.tat):"n/a"}</td><td>${o.tat.length?`<span class="${w/o.tat.length<.7?"neg":""}">${w} of ${o.tat.length}</span>`:"n/a"}</td><td>${o.open.size}</td><td>${num(o.ship)}</td><td>${o.late?`<span class="neg">${num(o.late)}</span>`:"0"}</td></tr>`}).join("")}</tbody></table>`;
 }
 // Inward (GRN on our POs) against outward (units sold) per SKU for a date range. The PO dump has no GRN date,
 // so received units are counted on their PO date.
@@ -1456,7 +1479,8 @@ function drawIo(all,by){
   if(IO.preset!=null){
     if(IO.preset===0&&pd.length){IO.from=pd[0];IO.to=pd[pd.length-1]}
     else{  // quick picks stay inside the dates both the PO dump and the sales uploads cover, so the two sides are comparable
-      const end=pd.length&&pd[pd.length-1]<sEnd?pd[pd.length-1]:sEnd,start=pd.length&&pd[0]>days[0]?pd[0]:days[0],from=addDays(end,-((IO.preset||30)-1));
+      const gdEnd=all.reduce((m,l)=>l.gd>m?l.gd:m,""),pEnd=pd.length?(gdEnd>pd[pd.length-1]?gdEnd:pd[pd.length-1]):"";
+      const end=pEnd&&pEnd<sEnd?pEnd:sEnd,start=pd.length&&pd[0]>days[0]?pd[0]:days[0],from=addDays(end,-((IO.preset||30)-1));
       IO.to=end;IO.from=from<start?start:from}
   }
   $("ioFrom").value=IO.from;$("ioTo").value=IO.to;
@@ -1471,8 +1495,13 @@ function drawIo(all,by){
   fillCatSelect($("ioCat"),IO.cat);$("ioView").value=IO.view;$("ioLst").value=IO.lst;
   const catOf={};RAW.skus.forEach(s=>catOf[s.id]=s.cat);
   const R={},row=id=>R[id]??={id,name:nameOf[id]||id,cat:catOf[id]||"Unmapped",pos:new Set(),q:0,asn:0,grn:0,pend:0,sold:0,inD:{},outD:{}};
-  all.forEach(l=>{if(l.cls==="cancelled"||!l.dt||l.dt<f||l.dt>t||(sel.size&&!sel.has(l.sku)))return;
-    const o=row(l.sku);o.pos.add(l.no);o.q+=l.q;o.asn+=l.asn;o.grn+=l.grn;if(l.cls==="open")o.pend+=Math.max(0,l.q-l.grn);o.inD[l.dt]=(o.inD[l.dt]||0)+l.grn});
+  // POs raised and PO qty go by PO date; inward goes by GRN date (PO date only when a line has GRN but no GRN report row)
+  let fbUnits=0;
+  all.forEach(l=>{if(l.cls==="cancelled"||(sel.size&&!sel.has(l.sku)))return;
+    if(l.dt&&l.dt>=f&&l.dt<=t){const o=row(l.sku);o.pos.add(l.no);o.q+=l.q;o.asn+=l.asn}
+    const id=l.grn>0?(l.gd||l.dt):"";
+    if(id&&id>=f&&id<=t){const o=row(l.sku);o.grn+=l.grn;o.inD[id]=(o.inD[id]||0)+l.grn;if(!l.gd)fbUnits+=l.grn}});
+  all.forEach(l=>{if(l.cls==="open"&&R[l.sku])R[l.sku].pend+=Math.max(0,l.q-l.grn)});
   RAW.skus.forEach(s=>{if(sel.size&&!sel.has(s.id))return;let u=0;di.forEach(i=>u+=s.q[i]);if(!u&&!R[s.id])return;const o=row(s.id);o.sold+=u;di.forEach(i=>{if(s.q[i])o.outD[days[i]]=(o.outD[days[i]]||0)+s.q[i]})});
   IO.sel.forEach(id=>row(id));
   const vf=IO_VIEW[IO.view];
@@ -1483,24 +1512,25 @@ function drawIo(all,by){
   rows.sort((a,b)=>{const x=a[IO.k],y=b[IO.k];if(x==null)return 1;if(y==null)return-1;return(typeof x==="string"?x.localeCompare(y):x-y)*IO.d});
   const S=k=>rows.reduce((a,r)=>a+(r[k]||0),0),tG=S("grn"),tS=S("sold");
   const vLbl=IO.view?` · ${$("ioView").selectedOptions[0].textContent.toLowerCase()}`:"";
-  $("ioNote").textContent=`${rows.length} SKU${rows.length===1?"":"s"}${sel.size?" picked":" with POs or sales"}${vLbl}, ${fd(f)} to ${fd(t)} (${nDays} day${nDays>1?"s":""}). Inward is GRN quantity on POs raised in these dates: the PO dump has no GRN date, so received units are counted on their PO date. Outward is units sold from the daily sales uploads${di.length<nDays?`, which cover ${di.length} of these ${nDays} days (sales run ${fd(days[0])} to ${fd(sEnd)})`:""}.${pd.length&&(f<pd[0]||t>pd[pd.length-1])?` The PO dump only covers POs raised ${fd(pd[0])} to ${fd(pd[pd.length-1])}, so inward is missing outside those dates.`:""} Still to receive is open PO quantity not yet GRN'd. Days of sales received is GRN divided by average daily units sold. Cancelled POs are left out. Click a heading to sort.`;
-  const cols=[["name","SKU",1],["npo","POs"],["q","PO qty"],["asn","Shipped (ASN)"],["grn","Inward (GRN)"],["pend","Still to receive"],["sold","Outward (sold)"],["net","Net (in − out)"],["ratio","In ÷ out"],["dcov","Days of sales received"],["stock","Zepto stock now"]];
+  $("ioNote").textContent=`${rows.length} SKU${rows.length===1?"":"s"}${sel.size?" picked":" with POs or sales"}${vLbl}, ${fd(f)} to ${fd(t)} (${nDays} day${nDays>1?"s":""}). ${(GROW.grn||[]).length?`Inward is GRN quantity on its GRN date from the GRN report${fbUnits?`; ${num(fbUnits)} received units have no GRN report row and are counted on their PO date`:""}`:"Inward is GRN quantity counted on the PO date (upload a GRN report to use real GRN dates)"}. POs and PO qty are POs raised in these dates. Outward is units sold from the daily sales uploads${di.length<nDays?`, which cover ${di.length} of these ${nDays} days (sales run ${fd(days[0])} to ${fd(sEnd)})`:""}.${pd.length&&(f<pd[0]||t>pd[pd.length-1])?` The PO dump only covers POs raised ${fd(pd[0])} to ${fd(pd[pd.length-1])}, so inward is missing outside those dates.`:""} Open to receive is quantity on POs that are open today and not yet GRN'd. Days of sales received is GRN divided by average daily units sold. Cancelled POs are left out. Click a heading to sort.`;
+  const cols=[["name","SKU",1],["npo","POs"],["q","PO qty"],["asn","Shipped (ASN)"],["grn","Inward (GRN)"],["pend","Open to receive (now)"],["sold","Outward (sold)"],["net","Net (in − out)"],["ratio","In ÷ out"],["dcov","Days of sales received"],["stock","Zepto stock now"]];
   const sgnU=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${num(Math.abs(x))}</span>`;
   $("ioTable").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" style="cursor:pointer">${k[1]}${IO.k===k[0]?(IO.d>0?" ▲":" ▼"):""}</th>`).join("")}<th class="l">Con/Dis</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td>${r.npo}</td><td>${num(r.q)}</td><td>${num(r.asn)}</td><td>${num(r.grn)}</td><td>${num(r.pend)}</td><td>${num(r.sold)}</td><td>${sgnU(r.net)}</td><td>${r.ratio==null?"n/a":r.ratio.toFixed(2)+"x"}</td><td>${r.dcov==null?"n/a":(Math.round(r.dcov*10)/10).toLocaleString("en-IN")}</td><td>${r.stock==null?"n/a":num(r.stock)}</td><td class="l">${listChip(r.id)}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+1}">No SKUs match these filters and dates.</td></tr>`}</tbody>${rows.length?`<tfoot><tr class="tot"><td class="n">Total, ${rows.length} SKU${rows.length===1?"":"s"}</td><td>${new Set(rows.flatMap(r=>[...r.pos])).size}</td><td>${num(S("q"))}</td><td>${num(S("asn"))}</td><td>${num(tG)}</td><td>${num(S("pend"))}</td><td>${num(tS)}</td><td>${sgnU(tG-tS)}</td><td>${tS>0?(tG/tS).toFixed(2)+"x":"n/a"}</td><td>${tS>0&&di.length?(Math.round(tG/(tS/di.length)*10)/10).toLocaleString("en-IN"):"n/a"}</td><td></td><td></td></tr></tfoot>`:""}</table>`;
   $("ioTable").querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;IO.d=IO.k===k?-IO.d:(k==="name"?1:-1);IO.k=k;ioSave();drawIo()});
   const dl=[];for(let d=f;d<=t;d=addDays(d,1))dl.push(d);
-  mk("ioC",{type:"bar",data:{labels:dl.map(fd),datasets:[{label:"Outward (sold)",data:dl.map(d=>outDay[d]??(days.includes(d)?0:null)),backgroundColor:c[1],borderRadius:3},{label:"Inward (GRN, by PO date)",data:dl.map(d=>inDay[d]||0),backgroundColor:c[2],borderRadius:3}]},
+  mk("ioC",{type:"bar",data:{labels:dl.map(fd),datasets:[{label:"Outward (sold)",data:dl.map(d=>outDay[d]??(days.includes(d)?0:null)),backgroundColor:c[1],borderRadius:3},{label:(GROW.grn||[]).length?"Inward (GRN)":"Inward (GRN, by PO date)",data:dl.map(d=>inDay[d]||0),backgroundColor:c[2],borderRadius:3}]},
     options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.raw==null?"no sales data":num(x.raw))}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
   window.__ioCsv=()=>{const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
     return"﻿"+["SKU ID,SKU,Category,POs,PO qty,Shipped (ASN),Inward (GRN),Still to receive,Outward (sold),Net,In / out,Days of sales received,Zepto stock now,Con/Dis",...rows.map(r=>[qq(r.id),qq(r.name),qq(r.cat),r.npo,r.q,r.asn,r.grn,r.pend,r.sold,r.net,r.ratio==null?"":r.ratio.toFixed(2),r.dcov==null?"":r.dcov.toFixed(1),r.stock??"",qq((GROW.listing||{})[r.id]||"")].join(","))].join("\n")};
 }
-async function uploadPo(file){
-  const msg=$("poMsg");msg.style.color="";msg.textContent="Uploading "+file.name+"...";
+async function uploadPo(file,kind){
+  const msg=$("poMsg"),grn=kind==="grn";msg.style.color="";msg.textContent="Uploading "+file.name+"...";
   try{
-    const r=await fetch("/api/po/upload",{method:"POST",body:await file.arrayBuffer()}),j=await r.json();
+    const r=await fetch(grn?"/api/grn/upload":"/api/po/upload",{method:"POST",body:await file.arrayBuffer()}),j=await r.json();
     if(!j.ok)throw new Error(j.error);
     await loadGrowth();draw();
-    $("poMsg").innerHTML=`Loaded ${num(j.lines)} lines on ${num(j.pos)} POs, PO dates ${fd(j.first)} to ${fd(j.last)}, ${j.skus} SKUs.${j.unmatched_count?` <b style="color:var(--bad)">${j.unmatched_count} SKU${j.unmatched_count>1?"s":""} have no sales yet, so they show without sales or stock (for example ${j.unmatched.slice(0,3).map(esc).join("; ")}).</b>`:' <span style="color:var(--good)">Every SKU matches your sales SKUs.</span>'}`;
+    $("poMsg").innerHTML=(grn?`GRN report loaded: ${num(j.lines)} lines on ${num(j.grns)} GRNs for ${num(j.pos)} POs, ${num(j.units)} units received ${fd(j.first)} to ${fd(j.last)}. ${num(j.in_po)} of those POs are in your PO dump and are now mapped to it${j.pos>j.in_po?`; the other ${num(j.pos-j.in_po)} are older POs that count as inward but not in fill rate until a PO dump with them is uploaded`:""}.`
+      :`Loaded ${num(j.lines)} lines on ${num(j.pos)} POs, PO dates ${fd(j.first)} to ${fd(j.last)}, ${j.skus} SKUs.`)+`${j.unmatched_count?` <b style="color:var(--bad)">${j.unmatched_count} SKU${j.unmatched_count>1?"s":""} have no sales yet, so they show without sales or stock (for example ${j.unmatched.slice(0,3).map(esc).join("; ")}).</b>`:' <span style="color:var(--good)">Every SKU matches your sales SKUs.</span>'}`;
   }catch(e){msg.style.color="var(--bad)";msg.textContent="Could not upload: "+e.message}
 }
 
@@ -1728,7 +1758,8 @@ $("adsFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploa
 $("invFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("inv",f)};
 $("clFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("cl",f)};
 $("ppFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("perf",f)};
-$("poFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadPo(f)};
+$("poFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadPo(f,"po")};
+$("grnFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadPo(f,"grn")};
 $("poTat").onchange=e=>{const t=Math.round(+e.target.value);if(t>0&&t<=60){PO.tat=t;try{localStorage.setItem("zpotat",String(t))}catch(x){}}drawPo()};
 $("poFrom").onchange=e=>{PO.from=e.target.value;drawPo()};
 $("poTo").onchange=e=>{PO.to=e.target.value;drawPo()};
