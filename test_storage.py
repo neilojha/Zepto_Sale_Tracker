@@ -1,7 +1,7 @@
 """Checks that the MongoDB backend gives the dashboard exactly the same answers as the CSV backend.
 Uses an in-memory mock MongoDB, so it needs no server:   python test_storage.py
 """
-import os, io, json, shutil, tempfile
+import os, io, json, re, shutil, tempfile
 import mongomock
 import pandas as pd
 os.environ.pop("MONGODB_URI", None)
@@ -219,4 +219,33 @@ def grn_flow(store, label):
 
 ra, rb = grn_flow(csv_copy, "CSV store"), grn_flow(mongo2, "MongoDB store")
 same("CSV and MongoDB agree on GRNs", ra, rb)
+
+# ---- GRN receipt PDFs (tools/grn_mail.py): no PO number and no SKU ID, only Zepto's VIN PO, location and product names ----
+def receipt_flow(store, label):
+    serve.STORE = store
+    skus = [x for x in serve.payload()["skus"] if sum(x["q"]) > 0][:2]
+    names = {x["id"]: serve.STORE.facts().names[x["id"]] for x in skus}
+    a, b = skus[0]["id"], skus[1]["id"]
+    po = ("PO No.,PO Date,Status,Del Location,SKU,SKU Desc,Qty,ASN Quantity,GRN Quantity\n"
+          f"PR1,22 Oct 2026 12:09 pm,PENDING_GRN,LOC-A,{a},x - 1 pc,29,29,0\nPR1,22 Oct 2026 12:09 pm,PENDING_GRN,LOC-A,{b},y - 1 pc,13,13,0\n"
+          f"PR2,22 Oct 2026 07:08 pm,PENDING_GRN,LOC-A,{a},x - 1 pc,51,51,0\n").encode()
+    serve.upload_po(po)
+    head = "GRN Code,GRN Date,VIN PO,To Store Name,Product Name,PO Quantity,ASN Quantity,GRN Quantity,Cost Price\n"
+    clean = lambda n: re.sub(r"\s*\d+(\.\d+)?\s*(PIECE|GRAM|KILOGRAM|MILLILITRE)\s*$", "", n)   # receipts carry no pack size
+    rec = (head + f"GR1,2026-10-26,VIN1,LOC-A,{clean(names[a])},29,29,29,173\nGR1,2026-10-26,VIN1,LOC-A,{clean(names[b])},13,13,12,156\n").encode()
+    r = serve.upload_grn(rec)
+    assert r["receipts"] == {"GR1": {"po": "PR1", "how": "SKU match"}} and r["unmatched_count"] == 0, r
+    g = [x for x in serve.growth_payload()["grn"] if x[0] == "GR1"]
+    assert sorted((x[2], x[6], x[10]) for x in g) == sorted([("PR1", a, 29.0), ("PR1", b, 12.0)]), g
+    # a later receipt for the same VIN PO links through it, even at a location with no matching PO
+    serve.upload_grn((head + f"GR2,2026-10-27,VIN1,LOC-B,{clean(names[a])},5,5,5,173\n").encode())
+    assert {x[2] for x in serve.growth_payload()["grn"] if x[0] == "GR2"} == {"PR1"}
+    # nothing matches: the receipt keeps its VIN PO so the inward still counts
+    r = serve.upload_grn((head + f"GR3,2026-10-27,VIN9,LOC-Z,{clean(names[b])},7,7,7,156\n").encode())
+    assert r["receipts"]["GR3"]["po"] == "VIN9", r
+    print("PASS " + label + ": GRN receipts (SKU by name, PO by quantities, then by VIN PO, else kept)")
+    return sorted(x[:11] for x in serve.growth_payload()["grn"] if x[0] in ("GR1", "GR2", "GR3"))
+
+xa, xb = receipt_flow(csv_copy, "CSV store"), receipt_flow(mongo2, "MongoDB store")
+same("CSV and MongoDB agree on GRN receipts", xa, xb)
 print("\nAll storage checks passed.")

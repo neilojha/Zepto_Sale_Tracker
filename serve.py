@@ -590,18 +590,76 @@ GRN_ALIASES = {"grn_code": ["grncode", "grnno", "grnnumber", "grnid"],
                "grn_qty": ["grnquantity", "grnqty", "receivedqty", "receivedquantity"],
                "asn_date": ["asndate"],
                "cost_price": ["costprice", "landingcost", "unitcost"],
-               "amount": ["totalamount"], "vendor": ["vendorname", "vendor"]}
+               "amount": ["totalamount"], "vendor": ["vendorname", "vendor"], "vin_po": ["vinpo"]}
+
+
+def _pkey(name):
+    """A product name reduced to its letters and digits, without 'Ugaoo' and without the pack size that the sales file
+    ('1.0 PIECE'), the PO dump ('- 1 pc') and GRN receipts (nothing) each write differently."""
+    s = str(name).strip().lower()
+    s = re.sub(r"\s+-\s+\d+(\.\d+)?\s*(pc|pcs|piece|pieces|pack|packs|set|pair|kg|g|gm|gram|ml|l|ltr|litre)\b.*$", "", s)
+    s = re.sub(r"\s+\d+(\.\d+)?\s*(piece|pieces|gram|grams|kilogram|millilitre|litre|pc|pcs)\s*$", "", s)
+    s = re.sub(r"^ugaoo\s+", "", s)
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def _sku_by_name():
+    """product name -> SKU ID from every place that pairs the two (PO dump, GRN lines, sales, price list); unique names only."""
+    pairs = {}
+    po, grn, m = STORE.po(), STORE.grn(), STORE.master()
+    for k, n in list(zip(po["sku_id"], po["product_name"])) + list(zip(grn["sku_id"], grn["product_name"])) + \
+            list(STORE.facts().names.items()) + list(zip(m["sku_id"], m["name"])):
+        if k and n:
+            pairs.setdefault(_pkey(n), set()).add(k)
+    fallback = _name_resolver()
+    return lambda n: (next(iter(pairs[_pkey(n)])) if len(pairs.get(_pkey(n), ())) == 1 else fallback(n))
+
+
+def _link_receipts(df):
+    """GRN receipt PDFs name Zepto's warehouse PO code (VIN PO), not the PO number in the PO dump. Give each receipt its
+    PO number: from a GRN report that already linked that VIN PO, else the PO at the same location whose SKUs and
+    quantities match the receipt's expected quantities (open POs first). A receipt that matches nothing keeps its VIN PO."""
+    grn, po = STORE.grn(), STORE.po()
+    vin = {v: p for v, p in zip(grn["vin_po"], grn["po_number"]) if v and p and v != p}
+    po = po[~po["status"].str.upper().str.contains("CANCEL")]
+    norm = lambda s: re.sub(r"\s+", " ", str(s)).strip().lower()
+    by_loc = {}
+    for r in po.itertuples():
+        d = by_loc.setdefault(norm(r.location), {}).setdefault(r.po_number, {"lines": {}, "open": not re.search(r"COMPLETE|GRN_DONE|CLOSED", r.status.upper()), "date": r.po_date})
+        d["lines"][r.sku_id] = (float(r.qty), float(r.asn_qty))
+    linked = {}
+    for code, g in df[df["po_number"] == ""].groupby("grn_code"):
+        v = g["vin_po"].iloc[0]
+        if v in vin:
+            linked[code] = (vin[v], "VIN PO")
+            continue
+        lines = [(s, q) for s, q in zip(g["sku_id"], g["po_qty"]) if s]
+        best = []
+        for pn, d in by_loc.get(norm(g["location"].iloc[0]), {}).items():
+            hits = sum(1 for s, q in lines if s in d["lines"] and q in d["lines"][s])
+            best.append((hits, d["open"], d["date"], pn))
+        best.sort(reverse=True)
+        need = max(1, -(-len(lines) * 4 // 5))   # at least 80% of the receipt's lines must match
+        if best and best[0][0] >= need and (len(best) == 1 or best[0][:2] != best[1][:2]):
+            linked[code] = (best[0][3], "SKU match")
+        else:
+            linked[code] = (v, "")
+    return linked
 
 
 def upload_grn(raw):
     """Zepto GRN report: one row per received PO line with its GRN date. Rows are matched to PO lines by PO number
     and SKU on the dashboard. Each GRN code in the file replaces its older copy."""
-    df = _map_columns(_read_any(raw), GRN_ALIASES, ("po_number", "sku_id", "grn_qty", "grn_date"), "GRN")
-    df["po_number"] = df["po_number"].map(_sid)
-    df = df[df["po_number"] != ""].copy()
+    df = _map_columns(_read_any(raw), GRN_ALIASES, ("grn_qty", "grn_date"), "GRN")
+    for c in ("po_number", "vin_po", "sku_id"):
+        df[c] = df[c].map(_sid) if c in df.columns else ""
+    if not (df["po_number"].ne("").any() or df["vin_po"].ne("").any()):
+        raise ValueError("The GRN file has no column for: PO No. / PO Code (or VIN PO).")
+    if not (df["sku_id"].ne("").any() or "product_name" in df.columns):
+        raise ValueError("The GRN file has no column for: SKU ID (or Product Name).")
     for c in ("grn_date", "po_date", "expiry_date", "asn_date"):
         df[c] = _when(df[c]).dt.strftime("%Y-%m-%d").fillna("") if c in df.columns else ""
-    df = df[df["grn_date"] != ""].copy()
+    df = df[(df["grn_date"] != "") & ((df["po_number"] != "") | (df["vin_po"] != ""))].copy()
     if not len(df):
         raise ValueError("No rows with a PO number and a GRN date were found.")
     for c in GRN_NUM:
@@ -610,15 +668,21 @@ def upload_grn(raw):
         df[c] = df[c].fillna("").astype(str).str.strip() if c in df.columns else ""
     # a report without GRN codes still replaces cleanly: one code per PO and GRN date
     code = df["grn_code"].map(_sid) if "grn_code" in df.columns else pd.Series("", index=df.index)
-    df["grn_code"] = [c or f"{p}|{d}" for c, p, d in zip(code, df["po_number"], df["grn_date"])]
+    df["grn_code"] = [c or f"{p or v}|{d}" for c, p, v, d in zip(code, df["po_number"], df["vin_po"], df["grn_date"])]
     known = {k.lower(): k for k in set(STORE.facts().names.index) | set(STORE.master()["sku_id"])}
-    df["sku_id"] = [known.get(i.lower(), i.lower()) for i in df["sku_id"].map(_sid)]
+    by_name = _sku_by_name()
+    # Zepto SKU IDs come upper case in some reports; GRN receipt PDFs have no SKU ID, only the product name
+    df["sku_id"] = [known.get(i.lower(), i.lower()) if i else by_name(n) for i, n in zip(df["sku_id"], df["product_name"])]
+    linked = _link_receipts(df) if (df["po_number"] == "").any() else {}
+    if linked:
+        df.loc[df["po_number"] == "", "po_number"] = df.loc[df["po_number"] == "", "grn_code"].map(lambda c: linked[c][0])
     STORE.merge_grn(df[GRN_COLS])
     in_po = set(STORE.po()["po_number"])
     pos = set(df["po_number"])
     unmatched = sorted(set(df.loc[~df["sku_id"].isin(set(known.values())), "product_name"]))
     return dict(lines=len(df), grns=int(df["grn_code"].nunique()), pos=len(pos), in_po=len(pos & in_po), first=df["grn_date"].min(), last=df["grn_date"].max(),
-                units=float(df["grn_qty"].sum()), unmatched_count=len(unmatched), unmatched=unmatched[:8])
+                units=float(df["grn_qty"].sum()), unmatched_count=len(unmatched), unmatched=unmatched[:8],
+                receipts={c: {"po": p, "how": h or "not linked: kept under its VIN PO"} for c, (p, h) in linked.items()})
 
 
 LISTING_ALIASES = {"sku_id": ["productvariantid"] + SKU_NAMES, "product_name": ["productname", "skuname", "name"], "status": ["status", "listingstatus"]}
