@@ -32,7 +32,7 @@ PO_COLS = ["po_number", "po_date", "expiry_date", "status", "location", "vendor"
 PO_NUM = ("mrp", "landing_cost", "qty", "asn_qty", "grn_qty", "amount")
 # Zepto GRN report: one row per received PO line, with the GRN date and code. Matched to PO lines by PO number and SKU.
 GRN_COLS = ["grn_code", "grn_date", "po_number", "po_date", "expiry_date", "location", "sku_id", "product_name",
-            "po_qty", "asn_qty", "grn_qty", "asn_date", "cost_price", "amount"]
+            "po_qty", "asn_qty", "grn_qty", "asn_date", "cost_price", "amount", "vendor"]
 GRN_NUM = ("po_qty", "asn_qty", "grn_qty", "cost_price", "amount")
 ACT_COLS = ["id", "week_start", "sku_id", "product_name", "issue_type", "root_cause", "proposed_action", "expected_impact",
             "owner", "due_date", "status", "actual_impact", "learning", "created"]

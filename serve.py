@@ -321,7 +321,8 @@ INV_ALIASES = {"date": ["snapshotdate", "date", "asof", "asofdate", "reportdate"
                "location": ["location", "city", "cityname", "store", "darkstore", "warehouse", "fcname", "facility"],
                "stock": ["sellablestock", "sellable", "stock", "soh", "qoh", "availablestock", "availableunits", "quantity", "inventory"],
                "inbound": ["inboundunits", "inbound", "intransit", "incoming"]}
-FIELD_LABEL = {"date": "Date", "sku_id": "SKU ID", "spend": "Ad Spend", "sales": "Attributed Sales", "stock": "Sellable Stock"}
+FIELD_LABEL = {"date": "Date", "sku_id": "SKU ID", "spend": "Ad Spend", "sales": "Attributed Sales", "stock": "Sellable Stock",
+               "po_number": "PO No. / PO Code", "qty": "Qty", "grn_qty": "GRN Quantity", "grn_date": "GRN Date", "product_name": "Product Name", "status": "Status"}
 
 
 def _read_any(raw: bytes):
@@ -589,7 +590,7 @@ GRN_ALIASES = {"grn_code": ["grncode", "grnno", "grnnumber", "grnid"],
                "grn_qty": ["grnquantity", "grnqty", "receivedqty", "receivedquantity"],
                "asn_date": ["asndate"],
                "cost_price": ["costprice", "landingcost", "unitcost"],
-               "amount": ["totalamount"]}
+               "amount": ["totalamount"], "vendor": ["vendorname", "vendor"]}
 
 
 def upload_grn(raw):
@@ -605,7 +606,7 @@ def upload_grn(raw):
         raise ValueError("No rows with a PO number and a GRN date were found.")
     for c in GRN_NUM:
         df[c] = _num(df[c]) if c in df.columns else 0.0
-    for c in ("location", "product_name"):
+    for c in ("location", "product_name", "vendor"):
         df[c] = df[c].fillna("").astype(str).str.strip() if c in df.columns else ""
     # a report without GRN codes still replaces cleanly: one code per PO and GRN date
     code = df["grn_code"].map(_sid) if "grn_code" in df.columns else pd.Series("", index=df.index)
@@ -697,10 +698,10 @@ def growth_payload():
     perf = {r.sku_id: [num(getattr(r, c)) for c in PERF_METRICS] for r in pf[pf["date"] == pdates[-1]].itertuples()} if pdates else {}
     # PO lines: [PO no., PO date, expiry, status, location, sku_id, SKU desc, qty, ASN qty, GRN qty, landing cost]
     po = [[r.po_number, r.po_date, r.expiry_date, r.status, r.location, r.sku_id, r.product_name, float(r.qty), float(r.asn_qty),
-           float(r.grn_qty), float(r.landing_cost)] for r in STORE.po().itertuples()]
+           float(r.grn_qty), float(r.landing_cost), r.vendor] for r in STORE.po().itertuples()]
     # GRN lines: [GRN code, GRN date, PO no., PO date, expiry, location, sku_id, product name, PO qty, ASN qty, GRN qty, cost price]
     grn = [[r.grn_code, r.grn_date, r.po_number, r.po_date, r.expiry_date, r.location, r.sku_id, r.product_name, float(r.po_qty),
-            float(r.asn_qty), float(r.grn_qty), float(r.cost_price)] for r in STORE.grn().itertuples()]
+            float(r.asn_qty), float(r.grn_qty), float(r.cost_price), r.vendor] for r in STORE.grn().itertuples()]
     return dict(po=po, grn=grn,perf=perf, perfDate=pdates[-1] if pdates else "", ads=[[r.date, r.sku_id, r.campaign, round(float(r.spend), 2), round(float(r.sales), 2), round(float(r.impressions), 1),
                       round(float(r.clicks), 2), round(float(r.orders), 3), "s" if r.level == "sku" else "c"] for r in a.itertuples()], adsStatus=status,
                 invDates=dates, invLatest=latest, invHist=hist, listing={r.sku_id: r.status for r in STORE.listing().itertuples()}, actions=STORE.actions().to_dict("records"))
