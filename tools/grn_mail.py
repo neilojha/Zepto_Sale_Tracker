@@ -159,7 +159,8 @@ def gmail_receipts(user, app_pw, sender, days):
     try:
         if m.select('"[Gmail]/All Mail"', readonly=True)[0] != "OK":
             m.select("INBOX", readonly=True)
-        query = f'from:{sender} subject:GrnCode has:attachment newer_than:{days}d'
+        # Gmail matches whole words, so subject:GrnCode misses "GrnCode63015339": search by sender and PDF, then check the subject
+        query = f'from:{sender} filename:pdf newer_than:{days}d'
         typ, data = m.uid("SEARCH", "X-GM-RAW", f'"{query}"')
         if typ != "OK":   # not a Gmail server: plain IMAP search
             since = (datetime.now() - timedelta(days=days)).strftime("%d-%b-%Y")
@@ -168,7 +169,9 @@ def gmail_receipts(user, app_pw, sender, days):
             typ, msg = m.uid("FETCH", uid, "(BODY.PEEK[])")
             if typ != "OK" or not msg or not isinstance(msg[0], tuple):
                 continue
-            yield from pdfs_in_message(msg[0][1], uid.decode())
+            for mid, subject, pdf in pdfs_in_message(msg[0][1], uid.decode()):
+                if re.search(r"GrnCode\d+", subject):
+                    yield mid, subject, pdf
     finally:
         try:
             m.logout()

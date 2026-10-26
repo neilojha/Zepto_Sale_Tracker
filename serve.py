@@ -1,6 +1,7 @@
 """Zepto Sale Tracker server.
 
-Run on your computer:   python serve.py            (data in data/*.csv, open http://localhost:8935/)
+Run on your computer:   python serve.py            (data in data/*.csv, open http://localhost:8935/;
+                                                    with MONGODB_URI in .env it uses the live database instead)
 Run live:               set MONGODB_URI and DASHBOARD_PASSWORD, and the host sets PORT (data in MongoDB).
 """
 import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid, math
@@ -8,6 +9,20 @@ import pandas as pd
 from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS, PO_COLS, PO_NUM, GRN_COLS, GRN_NUM
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_dotenv(path):
+    """KEY=value lines from .env (ignored by git), such as MONGODB_URI for the live database. Variables already set win."""
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8-sig"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+if __name__ == "__main__":      # only when you start the server yourself; tests and tools that import this module are unaffected
+    _load_dotenv(os.path.join(ROOT, ".env"))
 STORE = make_store(ROOT)
 LOCK = threading.Lock()
 HOSTED = bool(os.environ.get("PORT"))                      # a hosting platform sets PORT
@@ -617,33 +632,61 @@ def _sku_by_name():
 
 def _link_receipts(df):
     """GRN receipt PDFs name Zepto's warehouse PO code (VIN PO), not the PO number in the PO dump. Give each receipt its
-    PO number: from a GRN report that already linked that VIN PO, else the PO at the same location whose SKUs and
-    quantities match the receipt's expected quantities (open POs first). A receipt that matches nothing keeps its VIN PO."""
+    PO number: from a GRN report that already linked that VIN PO, else the PO at the same location whose lines match the
+    receipt's (same SKU, or same product name when a name belongs to several SKU IDs, with the expected quantity). Ties go
+    to the PO dated closest to, and not after, the receipt's PO date, then to open POs. A receipt that matches nothing keeps
+    its VIN PO. Receipt lines without a SKU ID take the SKU of the matched PO line with the same name. Changes df in place."""
     grn, po = STORE.grn(), STORE.po()
     vin = {v: p for v, p in zip(grn["vin_po"], grn["po_number"]) if v and p and v != p}
     po = po[~po["status"].str.upper().str.contains("CANCEL")]
     norm = lambda s: re.sub(r"\s+", " ", str(s)).strip().lower()
-    by_loc = {}
+    by_loc, by_po = {}, {}
     for r in po.itertuples():
-        d = by_loc.setdefault(norm(r.location), {}).setdefault(r.po_number, {"lines": {}, "open": not re.search(r"COMPLETE|GRN_DONE|CLOSED", r.status.upper()), "date": r.po_date})
-        d["lines"][r.sku_id] = (float(r.qty), float(r.asn_qty))
+        d = by_po.setdefault(r.po_number, {"skus": {}, "names": {}, "open": not re.search(r"COMPLETE|GRN_DONE|CLOSED", r.status.upper()), "date": r.po_date})
+        d["skus"][r.sku_id] = (float(r.qty), float(r.asn_qty))
+        d["names"].setdefault(_pkey(r.product_name), []).append((r.sku_id, float(r.qty), float(r.asn_qty)))
+        by_loc.setdefault(norm(r.location), set()).add(r.po_number)
+
+    def line_hit(d, sku, key, q):
+        """the SKU of the PO line this receipt line matches, or None"""
+        if sku and sku in d["skus"] and q in d["skus"][sku]:
+            return sku
+        for s, pq, aq in d["names"].get(key, ()):
+            if q in (pq, aq):
+                return s
+        return None
+
+    def days_before(receipt_date, po_date):
+        """how many days the PO was raised before the receipt's PO date; a PO dated after it ranks last"""
+        try:
+            gap = (pd.Timestamp(receipt_date) - pd.Timestamp(po_date)).days
+        except (ValueError, TypeError):
+            return 10 ** 6
+        return gap if gap >= 0 else 10 ** 5 - gap
+
     linked = {}
     for code, g in df[df["po_number"] == ""].groupby("grn_code"):
         v = g["vin_po"].iloc[0]
+        lines = [(i, s, _pkey(n), q) for i, s, n, q in zip(g.index, g["sku_id"], g["product_name"], g["po_qty"])]
         if v in vin:
-            linked[code] = (vin[v], "VIN PO")
-            continue
-        lines = [(s, q) for s, q in zip(g["sku_id"], g["po_qty"]) if s]
-        best = []
-        for pn, d in by_loc.get(norm(g["location"].iloc[0]), {}).items():
-            hits = sum(1 for s, q in lines if s in d["lines"] and q in d["lines"][s])
-            best.append((hits, d["open"], d["date"], pn))
-        best.sort(reverse=True)
-        need = max(1, -(-len(lines) * 4 // 5))   # at least 80% of the receipt's lines must match
-        if best and best[0][0] >= need and (len(best) == 1 or best[0][:2] != best[1][:2]):
-            linked[code] = (best[0][3], "SKU match")
+            pn, how = vin[v], "VIN PO"
         else:
-            linked[code] = (v, "")
+            ranked = []
+            for pn in by_loc.get(norm(g["location"].iloc[0]), ()):
+                d = by_po[pn]
+                hits = sum(1 for _, s, k, q in lines if line_hit(d, s, k, q))
+                ranked.append((-hits, days_before(g["po_date"].iloc[0], d["date"]), not d["open"], pn))
+            ranked.sort()
+            need = max(1, -(-len(lines) * 4 // 5))   # at least 80% of the receipt's lines must match
+            ok = ranked and -ranked[0][0] >= need and (len(ranked) == 1 or ranked[0][:3] != ranked[1][:3])
+            pn, how = (ranked[0][3], "SKU match") if ok else (v, "")
+        linked[code] = (pn, how)
+        if how and pn in by_po:      # lines with no SKU ID (a name shared by several SKU IDs) take the matched PO line's SKU
+            for i, s, k, q in lines:
+                if not s:
+                    hit = line_hit(by_po[pn], s, k, q)
+                    if hit:
+                        df.at[i, "sku_id"] = hit
     return linked
 
 

@@ -243,8 +243,17 @@ def receipt_flow(store, label):
     # nothing matches: the receipt keeps its VIN PO so the inward still counts
     r = serve.upload_grn((head + f"GR3,2026-10-27,VIN9,LOC-Z,{clean(names[b])},7,7,7,156\n").encode())
     assert r["receipts"]["GR3"]["po"] == "VIN9", r
+    # one product name under two SKU IDs, on two open POs with the same quantity: the name finds the lines, the receipt's
+    # PO date picks the PO raised closest before it, and the line takes that PO's SKU ID
+    serve.upload_po(("PO No.,PO Date,Status,Del Location,SKU,SKU Desc,Qty,ASN Quantity,GRN Quantity\n"
+                     "PS1,19 Oct 2026 10:00 am,PENDING_GRN,LOC-S,SEEDID-OLD,UGAOO Balsam Seeds (Green, Pack of 200) - 1 pc,94,94,0\n"
+                     "PS2,25 Oct 2026 10:00 am,ASN_CREATED,LOC-S,SEEDID-NEW,UGAOO Balsam Seeds (Green- Pack of 200) - 1 pc,94,94,0\n").encode())
+    shead = "GRN Code,GRN Date,VIN PO,PO Created Date,To Store Name,Product Name,PO Quantity,ASN Quantity,GRN Quantity,Cost Price\n"
+    r = serve.upload_grn((shead + "GR4,2026-10-26,VINS,2026-10-25,LOC-S,UGAOO Balsam Seeds (Green- Pack of 200),94,94,94,80\n").encode())
+    assert r["receipts"]["GR4"]["po"] == "PS2", r
+    assert {(x[2], x[6]) for x in serve.growth_payload()["grn"] if x[0] == "GR4"} == {("PS2", "seedid-new")}
     print("PASS " + label + ": GRN receipts (SKU by name, PO by quantities, then by VIN PO, else kept)")
-    return sorted(x[:11] for x in serve.growth_payload()["grn"] if x[0] in ("GR1", "GR2", "GR3"))
+    return sorted(x[:11] for x in serve.growth_payload()["grn"] if x[0] in ("GR1", "GR2", "GR3", "GR4"))
 
 xa, xb = receipt_flow(csv_copy, "CSV store"), receipt_flow(mongo2, "MongoDB store")
 same("CSV and MongoDB agree on GRN receipts", xa, xb)
