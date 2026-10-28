@@ -930,9 +930,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if route == "/api/growth":
                 return self._json(growth_payload())
             if route == "/api/skucity":
-                g = lambda k: q.get(k, [""])[0]
+                g = lambda k: q.get(k, [""])[0].strip()
+                if not g("sku"):
+                    raise ValueError("sku is required")
                 for k in ("af", "at", "bf", "bt"):
-                    pd.Timestamp(g(k))                           # a bad date answers 400 below
+                    datetime.date.fromisoformat(g(k))           # missing or bad dates answer 400 below
                 return self._json(sku_cities(g("sku"), g("af"), g("at"), g("bf"), g("bt")))
             if route == "/api/template":
                 return self._file(*template("inventory" if q.get("kind", ["ads"])[0] == "inventory" else "ads"))
