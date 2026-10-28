@@ -95,6 +95,22 @@ def payload():
     return dict(days=days, skus=skus, cities=cities, hist=hist, deleted=gone)
 
 
+def sku_cities(sku, a_from, a_to, b_from, b_to):
+    """One SKU's units and GMV by city in period A and period B (YYYY-MM-DD, inclusive), for the SKU panel on the SKUs tab.
+    da / db are the days the city sold anything; nA / nB the uploaded days in each period."""
+    f, m, names, rows, deleted = active()
+    d = rows[rows["SKU ID"] == sku]
+    out = {}
+    for tag, lo, hi in (("a", a_from, a_to), ("b", b_from, b_to)):
+        lo, hi = sorted((pd.Timestamp(lo), pd.Timestamp(hi)))
+        g = d[(d.dt >= lo) & (d.dt <= hi)].groupby("City").agg(q=("Quantity", "sum"), v=("GMV", "sum"), n=("dt", "nunique"))
+        for city, r in g.iterrows():
+            o = out.setdefault(city, {"city": city, "qa": 0, "qb": 0, "va": 0.0, "vb": 0.0, "da": 0, "db": 0})
+            o["q" + tag], o["v" + tag], o["d" + tag] = int(r.q), round(float(r.v), 2), int(r.n)
+    span = lambda lo, hi: sum(1 for x in f.days if min(lo, hi) <= x <= max(lo, hi))
+    return dict(sku=sku, cities=sorted(out.values(), key=lambda o: o["city"]), nA=span(a_from, a_to), nB=span(b_from, b_to))
+
+
 def export_report(kind, f, t):
     """Sales report for [f, t] (YYYY-MM-DD). kind: 'lines' (CSV, one row per date x SKU x city) or 'xlsx' (several sheets)."""
     d = active()[3]
@@ -913,6 +929,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json(payload())
             if route == "/api/growth":
                 return self._json(growth_payload())
+            if route == "/api/skucity":
+                g = lambda k: q.get(k, [""])[0]
+                for k in ("af", "at", "bf", "bt"):
+                    pd.Timestamp(g(k))                           # a bad date answers 400 below
+                return self._json(sku_cities(g("sku"), g("af"), g("at"), g("bf"), g("bt")))
             if route == "/api/template":
                 return self._file(*template("inventory" if q.get("kind", ["ads"])[0] == "inventory" else "ads"))
             if route == "/api/listing/export":

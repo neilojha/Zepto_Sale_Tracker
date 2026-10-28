@@ -121,6 +121,12 @@ h2{font:700 18px var(--display);margin:0}
 .ins b{font-family:var(--mono)}
 .tscroll{overflow-x:auto}
 .linkbtn{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;text-align:left}
+.drawer-back{position:fixed;inset:0;background:rgba(12,6,24,.38);z-index:40}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(820px,100vw);background:var(--bg);border-left:1px solid var(--line);box-shadow:-14px 0 40px rgba(0,0,0,.22);z-index:41;overflow:auto;padding:0 20px 40px}
+.drawer-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;position:sticky;top:0;background:var(--bg);padding:16px 0 10px;border-bottom:1px solid var(--line);z-index:2}
+.drawer-head h2{margin:2px 0 0;font-size:20px}
+.reasons{margin:6px 0 0;padding-left:20px}.reasons li{margin:6px 0;line-height:1.45}
+.reasons li.bad::marker{color:var(--bad)}.reasons li.good::marker{color:var(--good)}.reasons li.info::marker{color:var(--muted)}
 .linkbtn:hover{text-decoration:underline}.linkbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 tr.subrow>td{background:var(--panel2);padding:8px 10px 12px}
 table.sub{width:100%;font-size:12px}table.sub th,table.sub td{padding:5px 8px}
@@ -470,6 +476,11 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
 </div>
 <footer id="foot"></footer>
 </div>
+<div class="drawer-back" id="spBack" hidden></div>
+<aside class="drawer" id="skuPanel" hidden role="dialog" aria-modal="true" aria-labelledby="spTitle">
+  <div class="drawer-head"><div><div class="note" id="spSub"></div><h2 id="spTitle"></h2></div><button class="btn" id="spClose" type="button">Close</button></div>
+  <div id="spBody"></div>
+</aside>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
 let DATA,days,T,dayV,dayQ,histIds,S=0,E=0,R=7,K=30,TAB="overview",SORT={k:"gPct",d:-1},BASIS="lp",dayG,RAW,RANGE={mode:"all"},FROM,TO,LO=0,HI=0,BAUOPT="other",BAUMEAS="avg",BAUSORT="size",MAPVIEW="sales",EDITS={},GROW={ads:[],invDates:[],invLatest:[],invHist:{},listing:{},perf:{},perfDate:"",actions:[]},PA=null,PB=null,PRESET=7,TCAT="",TSTAT="",TLST="",TQ="";
@@ -819,14 +830,127 @@ function drawAllTable(){
   const cols=[["name","SKU",1],["id","SKU ID",1],["cat","Category",1],["dB","DRR before"],["dA","DRR now"],["soh","SOH"],["lst","Con/Dis",1],["qB","Qty before"],["qA","Qty now"],["qD","Qty delta"],...(qtyView?[]:[["qG","Qty %"]]),["gPct","Growth"],["gAbs","Change"]];
   const sgn=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${num(Math.abs(x))}</span>`;
   const qcells=r=>`<td>${drr(r.dB)}</td><td>${drr(r.dA)}</td><td>${r.soh==null?"n/a":num(r.soh)}</td><td class="l">${listChip(r.id)}</td><td>${num(r.qB)}</td><td>${num(r.qA)}</td><td>${sgn(r.qD)}</td>${qtyView?"":`<td>${r.qG==null?"n/a":r.qG>=1e6?'<span class="chg pos">new</span>':chgHtml(r.qG)}</td>`}`;
-  $("allSku").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" aria-sort="${SORT.k===k[0]?(SORT.d>0?"ascending":"descending"):"none"}">${k[1]}${SORT.k===k[0]?(SORT.d>0?" ▲":" ▼"):""}</th>`).join("")}<th>Trend</th><th>Status</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l">${esc(r.id)}</td><td class="l"><span class="tag">${esc(r.cat)}</span></td>${qcells(r)}<td title="A: ${fvd(r.sPD)} per day, B: ${fvd(r.cPD)} per day">${r.gPct==null?"n/a":r.gPct>=1e6?'<span class="chg pos">new</span>':chgHtml(r.gPct)}</td><td>${sg(r.gAbs)}</td><td>${sparkP(r.v,aR,bR,r.st==="slip"||r.st==="stopped"?css("--bad"):r.st==="rise"||r.st==="new"?css("--good"):css("--muted"))}</td><td>${STATUS_CHIP[r.st]}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+2}">No SKUs match these filters.</td></tr>`}</tbody>${rows.length?totalRow(rows,cols,qtyView,nA,nB,sg,sgn):""}</table>`;
+  $("allSku").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" aria-sort="${SORT.k===k[0]?(SORT.d>0?"ascending":"descending"):"none"}">${k[1]}${SORT.k===k[0]?(SORT.d>0?" ▲":" ▼"):""}</th>`).join("")}<th>Trend</th><th>Status</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n"><button type="button" class="linkbtn" data-sku="${esc(r.id)}" title="Show city breakdown and likely reasons">${esc(r.name)}</button></td><td class="l">${esc(r.id)}</td><td class="l"><span class="tag">${esc(r.cat)}</span></td>${qcells(r)}<td title="A: ${fvd(r.sPD)} per day, B: ${fvd(r.cPD)} per day">${r.gPct==null?"n/a":r.gPct>=1e6?'<span class="chg pos">new</span>':chgHtml(r.gPct)}</td><td>${sg(r.gAbs)}</td><td>${sparkP(r.v,aR,bR,r.st==="slip"||r.st==="stopped"?css("--bad"):r.st==="rise"||r.st==="new"?css("--good"):css("--muted"))}</td><td>${STATUS_CHIP[r.st]}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols.length+2}">No SKUs match these filters.</td></tr>`}</tbody>${rows.length?totalRow(rows,cols,qtyView,nA,nB,sg,sgn):""}</table>`;
   window.__skuCsv=()=>{const qq=v=>`"${String(v).replace(/"/g,'""')}"`;
     return"\ufeff"+["SKU,SKU ID,Category,DRR before,DRR now,SOH,Con/Dis,Qty before,Qty now,Qty delta,Qty %,Period A per day,Period B per day,Growth %,Change over period A,Status",...rows.map(r=>[qq(r.name),qq(r.id),qq(r.cat),r.dB.toFixed(2),r.dA.toFixed(2),r.soh==null?"":r.soh,r.lst==="Continue"?"Con":r.lst==="Discontinue"?"Dis":"",r.qB,r.qA,r.qD,r.qG==null?"":r.qG>=1e6?"new":r.qG.toFixed(1),r.sPD.toFixed(2),r.cPD.toFixed(2),r.gPct==null?"":r.gPct>=1e6?"new":r.gPct.toFixed(1),r.gAbs.toFixed(2),r.st].join(","))].join("\n")};
+  document.querySelectorAll("#allSku button[data-sku]").forEach(b=>b.onclick=()=>openSkuPanel(b.dataset.sku,b));
+  syncSkuPanel();
   document.querySelectorAll("#allSku th[data-k]").forEach(th=>{
     const go=()=>{const k=th.dataset.k;SORT=SORT.k===k?{k,d:-SORT.d}:{k,d:k==="name"||k==="cat"?1:-1};drawAllTable()};
     th.onclick=go;th.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}};
   });
 }
+
+/* ---------- SKU panel (SKUs tab): which cities drove a SKU's drop or growth, and the likely reasons ---------- */
+let SP={id:null,from:null,data:null,key:"",view:"all",k:"chg",d:1};
+const spPeriods=()=>{const a=[PA[0],PA[1]].sort(),b=[PB[0],PB[1]].sort();return{a,b,key:a.join()+"|"+b.join()}};
+function closeSkuPanel(){
+  if($("skuPanel").hidden)return;
+  $("skuPanel").hidden=true;$("spBack").hidden=true;document.body.style.overflow="";
+  const b=SP.from;SP.id=null;SP.data=null;
+  if(b&&document.contains(b))b.focus();else{const nb=[...document.querySelectorAll("#allSku button[data-sku]")].find(x=>x.dataset.sku===SP.last);if(nb)nb.focus()}
+}
+async function openSkuPanel(id,btn){
+  const s=RAW.skus.find(x=>x.id===id);if(!s)return;
+  const p=spPeriods();
+  SP={...SP,id,last:id,from:btn||SP.from,data:null,key:p.key,view:"all",k:"chg",d:1};
+  $("spTitle").textContent=s.name;$("spSub").textContent=`${s.id} · ${s.cat==="Unmapped"?"Uncategorised":s.cat}`;
+  $("spBody").innerHTML='<div class="note">Loading the city breakdown...</div>';
+  if($("skuPanel").hidden){$("skuPanel").hidden=false;$("spBack").hidden=false;document.body.style.overflow="hidden";$("spClose").focus()}
+  try{
+    const r=await fetch(`/api/skucity?sku=${encodeURIComponent(id)}&af=${p.a[0]}&at=${p.a[1]}&bf=${p.b[0]}&bt=${p.b[1]}`),j=await r.json();
+    if(j.ok===false)throw new Error(j.error);
+    if(SP.id!==id||SP.key!==p.key)return;          // the user moved on while this loaded
+    SP.data=j;drawSkuPanel();
+  }catch(e){if(SP.id===id)$("spBody").innerHTML=`<div class="note" style="color:var(--bad)">Could not load the city breakdown: ${esc(e.message)}</div>`}
+}
+function drawSkuPanel(){
+  const s=RAW.skus.find(x=>x.id===SP.id),j=SP.data;if(!s||!j)return;
+  const ia=idxIn(PA[0],PA[1]),ib=idxIn(PB[0],PB[1]),nA=ia.length,nB=ib.length,c=C();
+  if(!nA||!nB){$("spBody").innerHTML='<div class="note">Pick dates inside your uploaded days for both periods.</div>';return}
+  const price=BASIS==="lp"?s.lp:BASIS==="sp"?s.sp:null,noPrice=(BASIS==="lp"||BASIS==="sp")&&!price;
+  const val=(q,v)=>BASIS==="gmv"?v:BASIS==="qty"?q:q*(price||0);
+  const p=spPeriods(),lbl=r=>r[0]===r[1]?fd(r[0]):`${fd(r[0])} to ${fd(r[1])}`;
+  // per city: per day in each period, change over period A (as the table's Change), status
+  const cities=j.cities.map(o=>{const a=val(o.qa,o.va)/nA,b=val(o.qb,o.vb)/nB,chg=(a-b)*nA;
+    const st=o.qa>0&&o.qb===0?"new":o.qa===0&&o.qb>0?"stopped":b>0&&(a-b)/b>=.2?"rise":b>0&&(a-b)/b<=-.2?"slip":"flat";
+    return{...o,a,b,chg,g:b>0?(a-b)/b*100:null,st}});
+  const sum=f=>cities.reduce((x,o)=>x+f(o),0);
+  const tot=sum(o=>o.chg),loss=-sum(o=>Math.min(0,o.chg)),gain=sum(o=>Math.max(0,o.chg));
+  const perA=sum(o=>o.a),perB=sum(o=>o.b),g=perB>0?(perA-perB)/perB*100:null,dropping=tot<0;
+  const qA=sum(o=>o.qa),qB=sum(o=>o.qb),vA=sum(o=>o.va),vB=sum(o=>o.vb);
+  const nowC=cities.filter(o=>o.qa>0).length,befC=cities.filter(o=>o.qb>0).length;
+  const aspA=qA?vA/qA:null,aspB=qB?vB/qB:null;
+  const sg=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${fv(Math.abs(x))}</span>`;
+  const names=a=>a.slice(0,3).map(o=>esc(o.city)).join(", ")+(a.length>3?` and ${a.length-3} more`:"");
+  // ----- likely reasons, most telling first
+  const R=[],add=(tone,html)=>R.push({tone,html});
+  const lossC=cities.filter(o=>o.chg<0).sort((x,y)=>x.chg-y.chg),gainC=cities.filter(o=>o.chg>0).sort((x,y)=>y.chg-x.chg);
+  if(dropping&&lossC.length){const top=lossC.slice(0,3),tl=-top.reduce((x,o)=>x+o.chg,0);
+    add("bad",`<b>${Math.round(tl/loss*100)}% of the losses are in ${names(top)}</b> (${top.map(o=>sg(o.chg)).join(", ")}).${gain>0?` Partly offset by gains in ${names(gainC)} (${sg(gain)}).`:""}`)}
+  if(!dropping&&gainC.length){const top=gainC.slice(0,3),tg=top.reduce((x,o)=>x+o.chg,0);
+    add("good",`<b>${Math.round(tg/gain*100)}% of the gains are in ${names(top)}</b> (${top.map(o=>sg(o.chg)).join(", ")}).${loss>0?` Partly offset by drops in ${names(lossC)} (${sg(-loss)}).`:""}`)}
+  const stopped=cities.filter(o=>o.st==="stopped").sort((x,y)=>x.chg-y.chg),fresh=cities.filter(o=>o.st==="new").sort((x,y)=>y.chg-x.chg);
+  if(stopped.length)add("bad",`<b>Stopped selling in ${stopped.length} cit${stopped.length>1?"ies":"y"}</b> that sold in period B: ${names(stopped)} (${sg(stopped.reduce((x,o)=>x+o.chg,0))}). Check stock and listing there.`);
+  if(fresh.length)add("good",`<b>Started selling in ${fresh.length} new cit${fresh.length>1?"ies":"y"}</b>: ${names(fresh)} (${sg(fresh.reduce((x,o)=>x+o.chg,0))}).`);
+  const part=cities.filter(o=>o.qa>0&&o.db>=3&&o.da<o.db*nA/nB*0.6);   // sold on far fewer days than before: likely gaps in stock
+  if(part.length)add("bad",`<b>Sold on far fewer days in ${part.length} cit${part.length>1?"ies":"y"}</b> (${part.slice(0,3).map(o=>`${esc(o.city)} ${o.da}/${nA} days vs ${o.db}/${nB}`).join(", ")}): likely stock gaps.`);
+  const stock=GROW.invDates.length?GROW.invLatest.filter(x=>x[0]===s.id).reduce((x,r)=>x+r[2],0):null,inSnap=GROW.invLatest.some(x=>x[0]===s.id);
+  const drrA=qA/nA,snap=GROW.invDates[GROW.invDates.length-1];
+  if(stock!=null&&inSnap&&stock===0)add("bad",`<b>Out of stock at Zepto</b> in the latest stock snapshot (${fd(snap)}).`);
+  else if(stock!=null&&inSnap&&drrA>0&&stock/drrA<CT.cover)add("bad",`<b>Low Zepto stock</b>: ${num(stock)} units on ${fd(snap)}, about ${(Math.round(stock/drrA*10)/10)} days at ${drr(drrA)} a day.`);
+  const pf=(GROW.perf||{})[s.id];
+  if(pf&&pf[0]!=null&&pf[0]<AVAIL_LOW)add("bad",`<b>Live in only ${pctTxt(pf[0])} of Zepto stores</b> (Product Performance, ${fd(GROW.perfDate)}).`);
+  if(aspA&&aspB){const ch=(aspA-aspB)/aspB*100;
+    if(ch>=5)add(dropping?"bad":"info",`<b>Average selling price up ${Math.round(ch)}%</b> (${inr(aspB)} → ${inr(aspA)}): a price rise or fewer discounts can cut volume.`);
+    else if(ch<=-5)add(dropping?"info":"good",`<b>Average selling price down ${Math.round(-ch)}%</b> (${inr(aspB)} → ${inr(aspA)}): discounts or a price cut.`)}
+  const ad=adsRows().filter(x=>x[1]===s.id),inR=(d,r)=>d>=r[0]&&d<=r[1];
+  const spA=ad.filter(x=>inR(x[0],p.a)).reduce((x,r)=>x+r[3],0)/nA,spB=ad.filter(x=>inR(x[0],p.b)).reduce((x,r)=>x+r[3],0)/nB;
+  const saA=ad.filter(x=>inR(x[0],p.a)).reduce((x,r)=>x+r[4],0)/nA;
+  // compare ad spend only when ad data was uploaded for both periods; a missing report is not a spend cut
+  const adDays=new Set(adsRows().map(x=>x[0])),covA=[...adDays].some(d=>inR(d,p.a)),covB=[...adDays].some(d=>inR(d,p.b));
+  if(adDays.size&&(!covA||!covB)&&(spA>0||spB>0))add("info",`Ad spend can't be compared: no ad report is uploaded for period ${!covA?"A":"B"}.`);
+  else if(spB>0&&spA<spB*0.7)add(dropping?"bad":"info",`<b>Ad spend per day down ${Math.round((1-spA/spB)*100)}%</b> (${inr(spB)} → ${inr(spA)}).`);
+  else if(spA>0&&spA>spB*1.3)add(dropping?"info":"good",`<b>Ad spend per day up ${spB>0?Math.round((spA/spB-1)*100)+"%":"from nothing"}</b> (${inr(spB)} → ${inr(spA)})${spA>0?`, ROAS ${(saA/spA).toFixed(1)}x`:""}.`);
+  const pl=poLines().filter(l=>l.sku===s.id),toShip=pl.reduce((x,l)=>x+l.toShip,0),late=pl.filter(l=>l.left!=null&&l.left<0).reduce((x,l)=>x+l.toShip,0);
+  const grnA=pl.filter(l=>l.gd&&inR(l.gd,p.a)).reduce((x,l)=>x+l.grn,0);
+  if(toShip>0)add(late?"bad":"info",`<b>${num(toShip)} units on open POs still to ship to Zepto</b>${late?`, ${num(late)} of them past the ${PO.tat}-day TAT`:""}.`);
+  if(grnA>0)add("info",`Zepto received ${num(grnA)} units (GRN) during period A.`);
+  if((GROW.listing||{})[s.id]==="Discontinue")add("bad",`<b>Marked Discontinue</b> in the Con/Dis sheet.`);
+  if(dropping&&!R.some(r=>r.tone==="bad"&&!/% of the losses are in/.test(r.html)))add("info",`No stock, price, ads, PO or listing cause found: the drop is most likely demand or visibility (search rank, placement, competition).`);
+  // ----- city table rows for the current view and sort
+  const view=cities.filter(o=>SP.view==="drop"?o.chg<0:SP.view==="gain"?o.chg>0:true);
+  const shareOf=o=>o.chg<0&&loss?o.chg/loss*100:o.chg>0&&gain?o.chg/gain*100:null;
+  view.sort((x,y)=>{const a=SP.k==="share"?shareOf(x):x[SP.k],b=SP.k==="share"?shareOf(y):y[SP.k];if(a==null&&b!=null)return 1;if(b==null&&a!=null)return-1;
+    return(a==null?0:typeof a==="string"?a.localeCompare(b):(a-b))*SP.d||x.city.localeCompare(y.city)});
+  const CH={new:'<span class="chip neww">New</span>',stopped:'<span class="chip slip">Stopped</span>',rise:'<span class="chip rise">Rising</span>',slip:'<span class="chip slip">Slipping</span>',flat:'<span class="chip flat">Steady</span>'};
+  const cols=[["city","City",1],["st","Status",1],["b","Before / day"],["a","Now / day"],["qb","Units before"],["qa","Units now"],["chg","Change"],["share","Share of losses / gains"],["da","Days selling"]];
+  const top=[...cities].sort((x,y)=>Math.abs(y.chg)-Math.abs(x.chg)).slice(0,12).sort((x,y)=>x.chg-y.chg);
+  $("spBody").innerHTML=`<div class="note">Period A ${lbl(p.a)} (${nA} day${nA>1?"s":""}) against period B ${lbl(p.b)} (${nB} day${nB>1?"s":""}), in ${BASIS==="qty"?"units":BASIS==="gmv"?"GMV":BASIS.toUpperCase()+" value"}, as in the table. ${listChip(s.id)}${noPrice?` <b style="color:var(--bad)">This SKU has no ${BASIS.toUpperCase()}, so values are 0: switch to Qty or GMV at the top.</b>`:""}</div>
+    <div class="kpis" style="margin-top:10px">${kpi("Per day",`${fv(perB)} → ${fv(perA)}`,g==null?"no sales in period B":`${g>=0?"+":""}${g.toFixed(1)}% · change ${tot>=0?"+":"−"}${fv(Math.abs(tot))} over period A`,g==null?"":g>=0?"var(--good)":"var(--bad)")}
+      ${kpi("Units per day",`${drr(qB/nB)} → ${drr(qA/nA)}`,`${num(qB)} → ${num(qA)} units`)}
+      ${kpi("Cities selling",`${befC} → ${nowC}`,`${stopped.length} stopped · ${fresh.length} new`)}
+      ${kpi("Avg selling price",aspA&&aspB?`${inr(aspB)} → ${inr(aspA)}`:"n/a","GMV per unit")}</div>
+    <h3 style="margin:16px 0 4px">${dropping?"Why it dropped":"What drove it"}</h3>
+    <ul class="reasons">${R.map(r=>`<li class="${r.tone}">${r.html}</li>`).join("")||"<li>No change between the periods.</li>"}</ul>
+    <h3 style="margin:18px 0 4px">Biggest city ${dropping?"drops and gains":"gains and drops"}</h3>
+    <div class="chart" style="height:${Math.max(160,top.length*26+50)}px"><canvas id="spChart" role="img" aria-label="Change in sales by city"></canvas></div>
+    <div class="tool" style="margin:12px 0 6px"><div class="chips" id="spView">${[["all",`All cities (${cities.length})`],["drop",`Drops (${lossC.length})`],["gain",`Gains (${gainC.length})`]].map(([k,t])=>`<button type="button" data-k="${k}" aria-pressed="${SP.view===k}">${t}</button>`).join("")}</div><button class="btn" id="spDl" type="button">Download cities (CSV)</button></div>
+    <div class="tscroll"><table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" style="cursor:pointer" aria-sort="${SP.k===k[0]?(SP.d>0?"ascending":"descending"):"none"}">${k[1]}${SP.k===k[0]?(SP.d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${view.length?view.map(o=>{const sh=shareOf(o);
+      return`<tr><td class="l">${esc(o.city)}</td><td class="l">${CH[o.st]}</td><td>${fv(o.b)}</td><td>${fv(o.a)}</td><td>${num(o.qb)}</td><td>${num(o.qa)}</td><td>${sg(o.chg)}</td><td>${sh==null?"n/a":`<span class="${sh<0?"neg":"pos"}">${Math.round(Math.abs(sh))}% of ${sh<0?"losses":"gains"}</span>`}</td><td>${o.da}/${nA} now · ${o.db}/${nB} before</td></tr>`}).join(""):`<tr><td class="n" colspan="${cols.length}">No cities in this view.</td></tr>`}</tbody>
+    <tfoot><tr class="tot"><td class="n">All ${cities.length} cities</td><td></td><td>${fv(perB)}</td><td>${fv(perA)}</td><td>${num(qB)}</td><td>${num(qA)}</td><td>${sg(tot)}</td><td>losses ${sg(-loss)} · gains ${sg(gain)}</td><td></td></tr></tfoot></table></div>`;
+  mk("spChart",{type:"bar",data:{labels:top.map(o=>o.city),datasets:[{label:"Change",data:top.map(o=>o.chg),backgroundColor:top.map(o=>o.chg<0?css("--bad"):css("--good")),borderRadius:3}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>`${x.raw>=0?"+":"−"}${fv(Math.abs(x.raw))} over period A`}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>fv(v)}},y:{grid:{display:false},ticks:{autoSkip:false}}}}});
+  $("spView").querySelectorAll("button").forEach(b=>b.onclick=()=>{SP.view=b.dataset.k;drawSkuPanel();$("spView").querySelector(`button[data-k="${b.dataset.k}"]`)?.focus()});
+  $("spBody").querySelectorAll("th[data-k]").forEach(th=>{const go=()=>{const k=th.dataset.k;SP.d=SP.k===k?-SP.d:(k==="city"||k==="st"?1:-1);SP.k=k;drawSkuPanel();$("spBody").querySelector(`th[data-k="${k}"]`)?.focus()};
+    th.onclick=go;th.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}}});
+  $("spDl").onclick=()=>{const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+    dlCsv("﻿"+["City,Status,Before per day,Now per day,Units before,Units now,Change over period A,Share of losses or gains %,Days selling now,Days selling before",
+      ...[...cities].sort((x,y)=>x.chg-y.chg).map(o=>[qq(o.city),o.st,o.b.toFixed(2),o.a.toFixed(2),o.qb,o.qa,o.chg.toFixed(2),shareOf(o)==null?"":shareOf(o).toFixed(1),o.da,o.db].join(","))].join("\n"),
+      `${s.name.replace(/[^\w]+/g,"_").slice(0,40)}_cities_${p.a[0]}_${p.a[1]}_vs_${p.b[0]}_${p.b[1]}.csv`)};
+}
+// keep an open panel in step with the table: new periods reload it, a new Qty / LP / SP / GMV view just redraws it
+function syncSkuPanel(){if(!SP.id||$("skuPanel").hidden)return;if(spPeriods().key!==SP.key)openSkuPanel(SP.id);else drawSkuPanel()}
 
 /* ---------- BAU vs selected dates ---------- */
 // BAU (business as usual) = the days you choose to treat as normal. Selected = the dates in the filter at the top.
@@ -1914,6 +2038,8 @@ document.querySelectorAll("#ioPresets button").forEach(b=>b.onclick=()=>{IO.pres
 $("ioQ").oninput=ioSugg;$("ioQ").onfocus=ioSugg;
 $("ioQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const b=$("ioSugg").querySelector("button");if(b)b.click()}else if(e.key==="Escape"){$("ioSugg").hidden=true}};
 document.addEventListener("click",e=>{if(!e.target.closest("#ioQ")&&!e.target.closest("#ioSugg"))$("ioSugg").hidden=true});
+$("spClose").onclick=closeSkuPanel;$("spBack").onclick=closeSkuPanel;
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("skuPanel").hidden){e.preventDefault();closeSkuPanel()}});
 $("ioClear").onclick=()=>{IO.sel=[];ioSave();drawIo()};
 $("ioView").onchange=e=>{IO.view=e.target.value;ioSave();drawIo()};
 $("ioCat").onchange=e=>{IO.cat=e.target.value;ioSave();drawIo()};
