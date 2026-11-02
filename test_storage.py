@@ -66,6 +66,13 @@ new = day.copy(); new["Sales Date"] = "01-12-2030"
 serve.merge_upload(new.to_csv(index=False).encode())
 assert mongo.facts().days[-1] == "2030-12-01" and len(mongo.facts().rows) > before
 print("PASS re-upload replaces, new day adds")
+# every upload re-adds what it stored and compares it with the file; an export taken soon after the day is flagged
+r = serve.merge_upload(new.to_csv(index=False).encode(), "SALES_OVERVIEW_x_2030-12-02T06_00_00Z.csv")
+assert r["mismatches"] == [] and r["days"] == 1 and r["provisional"] == ["2030-12-01"], r
+assert "2030-12-01" in serve.payload()["provisional"]
+r = serve.merge_upload(new.to_csv(index=False).encode(), "SALES_OVERVIEW_x_2030-12-05T06_00_00Z.csv")
+assert r["provisional"] == [] and "2030-12-01" not in serve.payload()["provisional"], r
+print("PASS upload checks totals against the file and tracks days Zepto may still change")
 try:
     serve.merge_upload(b"a,b\n1,2\n"); raise SystemExit("bad file was accepted")
 except ValueError as e:

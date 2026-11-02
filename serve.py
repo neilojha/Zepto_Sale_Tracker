@@ -6,7 +6,7 @@ Run live:               set MONGODB_URI and DASHBOARD_PASSWORD, and the host set
 """
 import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid, math
 import pandas as pd
-from storage import make_store, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS, PO_COLS, PO_NUM, GRN_COLS, GRN_NUM
+from storage import make_store, _clean_upload, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS, PO_COLS, PO_NUM, GRN_COLS, GRN_NUM
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -72,9 +72,11 @@ def payload():
     for dt, sku, city, q, g in zip(rows["dt"], rows["SKU ID"], rows["City"], rows["Quantity"], rows["GMV"]):
         i = di[pd.Timestamp(dt).strftime("%Y-%m-%d")]
         if sku in sq:
-            sq[sku][i] += int(q); sv[sku][i] += int(g)
+            sq[sku][i] += int(q); sv[sku][i] += float(g)
         if city in cq:
-            cq[city][i] += int(q); cv[city][i] += int(g)
+            cq[city][i] += int(q); cv[city][i] += float(g)
+    r2 = lambda a: [round(x, 2) for x in a]
+    sv = {k: r2(a) for k, a in sv.items()}; cv = {k: r2(a) for k, a in cv.items()}
     skus = []
     for k in sorted(names.index):
         lp, sp, cat, troas, utgt = None, None, "Unmapped", None, None
@@ -91,8 +93,13 @@ def payload():
     for k in sorted(deleted):
         r = f.rows[f.rows["SKU ID"] == k]
         nm = f.names[k] if k in f.names.index else (mi.loc[k, "name"] if k in mi.index else k)
-        gone.append(dict(id=k, name=_clean_name(nm), cat=str(mi.loc[k, "category"]) if k in mi.index else "Unmapped", units=int(r["Quantity"].sum()), gmv=float(r["GMV"].sum())))
-    return dict(days=days, skus=skus, cities=cities, hist=hist, deleted=gone)
+        dq, dv = [0] * n, [0.0] * n
+        for dt, q, g in zip(r["dt"], r["Quantity"], r["GMV"]):
+            i = di[pd.Timestamp(dt).strftime("%Y-%m-%d")]
+            dq[i] += int(q); dv[i] += float(g)
+        gone.append(dict(id=k, name=_clean_name(nm), cat=str(mi.loc[k, "category"]) if k in mi.index else "Unmapped", units=int(r["Quantity"].sum()),
+                         gmv=float(r["GMV"].sum()), q=dq, v=[round(x, 2) for x in dv]))
+    return dict(days=days, skus=skus, cities=cities, hist=hist, deleted=gone, provisional=provisional_days(days))
 
 
 def sku_cities(sku, a_from, a_to, b_from, b_to):
@@ -853,8 +860,62 @@ def template(kind):
     return (heads[kind] + "\n").encode("utf-8-sig"), f"Zepto_{kind}_template.csv", "text/csv; charset=utf-8"
 
 
-def merge_upload(raw: bytes):
-    return STORE.merge_upload(pd.read_csv(io.BytesIO(raw)))
+SETTLE_DAYS = 3    # Zepto keeps correcting a day's sales for a few days; an export taken sooner may still change
+
+
+def _exported_at(name):
+    """The export time in a Zepto file name (SALES_OVERVIEW_<id>_2026-11-02T06_42_25Z.csv), as a UTC datetime, or None."""
+    m = re.search(r"(\d{4}-\d{2}-\d{2})T(\d{2})_(\d{2})_(\d{2})Z", name or "")
+    return datetime.datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}:{m.group(3)}:{m.group(4)}+00:00") if m else None
+
+
+def _settled(day_iso, exported_iso):
+    """True when the export was taken SETTLE_DAYS or more after the sales day (India time)."""
+    if not exported_iso:
+        return True                   # uploaded before sources were recorded: nothing to go on
+    ist = datetime.datetime.fromisoformat(exported_iso) + datetime.timedelta(hours=5, minutes=30)
+    return (ist.date() - datetime.date.fromisoformat(day_iso)).days >= SETTLE_DAYS
+
+
+def provisional_days(days):
+    src = STORE.day_sources()
+    return [d for d in days if d in src and not _settled(d, src[d].get("exported", ""))]
+
+
+def merge_upload(raw: bytes, name=""):
+    """Add a daily sales export, replacing every date it contains, then check the stored totals against the file
+    day by day, note how much the deleted SKUs hide on those days, and remember which export each day came from."""
+    df = pd.read_csv(io.BytesIO(raw))
+    dates = STORE.merge_upload(df)
+    try:
+        return dict(dates=dates, **_check_upload(df, name))
+    except Exception as e:                       # the data is saved; only the check failed
+        return dict(dates=dates, check_error=str(e))
+
+
+def _check_upload(df, name):
+    f = _clean_upload(df).copy()
+    for c in ("Quantity", "GMV"):
+        f[c] = pd.to_numeric(f[c], errors="coerce").fillna(0)
+    f["iso"] = pd.to_datetime(f["Sales Date"], format="%d-%m-%Y").dt.strftime("%Y-%m-%d")
+    want = f.groupby("iso").agg(q=("Quantity", "sum"), v=("GMV", "sum"))
+    facts, m = STORE.facts(), STORE.master()
+    rows = facts.rows.assign(iso=facts.rows["dt"].dt.strftime("%Y-%m-%d"))
+    rows = rows[rows["iso"].isin(set(want.index))]
+    have = rows.groupby("iso").agg(q=("Quantity", "sum"), v=("GMV", "sum")).reindex(want.index, fill_value=0)
+    diffs = [dict(date=d, file_units=int(want.loc[d, "q"]), stored_units=int(have.loc[d, "q"]), file_gmv=round(float(want.loc[d, "v"]), 2),
+                  stored_gmv=round(float(have.loc[d, "v"]), 2)) for d in want.index
+             if abs(want.loc[d, "q"] - have.loc[d, "q"]) > 0 or abs(want.loc[d, "v"] - have.loc[d, "v"]) > 0.5]
+    deleted = set(m.loc[m["deleted"] == 1, "sku_id"])
+    hid = rows[rows["SKU ID"].isin(deleted)]
+    hidden = dict(units=int(hid["Quantity"].sum()), gmv=round(float(hid["GMV"].sum()), 2),
+                  skus=sorted({re.sub(r"^Ugaoo\s+", "", str(n)).strip() for n in hid.loc[hid["Quantity"] > 0, "SKU Name"]}))
+    exp = _exported_at(name) or datetime.datetime.now(datetime.timezone.utc)   # no time in the name: count it as exported now
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    STORE.set_day_sources({d: {"exported": exp.isoformat(timespec="seconds"), "file": os.path.basename(name or "")[:200], "uploaded_at": now}
+                           for d in want.index})
+    return dict(days=len(want), file_units=int(want["q"].sum()), file_gmv=round(float(want["v"].sum()), 2), mismatches=diffs,
+                hidden=hidden, provisional=[d for d in want.index if not _settled(d, exp.isoformat())], settle_days=SETTLE_DAYS)
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -995,7 +1056,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if route == "/api/master/upload":
                 dry = "mode=apply" not in self.path
                 return self._json({"ok": True, "dry": dry, **save_master(sheet_to_updates(raw), dry=dry)})
-            self._json({"ok": True, "dates": merge_upload(raw)})
+            self._json({"ok": True, **merge_upload(raw, urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0])})
         except Exception as e:
             self._json({"ok": False, "error": str(e)}, 400)
 

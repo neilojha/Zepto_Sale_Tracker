@@ -10,8 +10,9 @@ Everything the dashboard needs from storage is:
   hist()         July/August monthly units from the old workbook
   save_master()  write the price list, back up the old one, log the changes
   merge_upload() add a daily sales CSV, replacing any dates it contains
+  day_sources()  for each sales day, the export file it last came from (to spot days Zepto may still correct)
 """
-import os, io, datetime, threading, uuid
+import os, io, json, datetime, threading, uuid
 import pandas as pd
 
 COLS = ["Sales Date", "SKU Name", "SKU ID", "City", "Quantity", "GMV"]
@@ -248,6 +249,21 @@ class CsvStore:
             self._atomic(pd.concat([kept, new], ignore_index=True), self.sales)
         return _sort_dates(dates)
 
+    def day_sources(self):
+        p = os.path.join(os.path.dirname(self.sales), "day_sources.json")
+        return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+
+    def set_day_sources(self, upd):
+        """upd: {YYYY-MM-DD: {"exported": ISO time or "", "file": name, "uploaded_at": ISO time}}"""
+        p = os.path.join(os.path.dirname(self.sales), "day_sources.json")
+        with self.lock:
+            d = self.day_sources()
+            d.update(upd)
+            tmp = p + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(d, fh, indent=1, sort_keys=True)
+            os.replace(tmp, p)
+
 
 # --------------------------------------------------------------------------------------- MongoDB
 class MongoStore:
@@ -424,6 +440,21 @@ class MongoStore:
                 self.db.meta.update_one({"_id": "cities"}, {"$addToSet": {"list": {"$each": cities}}}, upsert=True)
             self._drop_cache()
         return _sort_dates(set(new["Sales Date"]))
+
+    def day_sources(self):
+        """Days uploaded before export times were recorded fall back to their upload time: the export cannot be later.
+        (The CSV store has no upload times, so its older days stay unknown.)"""
+        out = {}
+        for x in self.db.days.find({}):
+            if x.get("uploaded_at"):
+                out[x["_id"]] = {k: x.get(k, "") for k in ("exported", "file", "uploaded_at")}
+            elif isinstance(x.get("uploaded"), datetime.datetime):
+                t = x["uploaded"].replace(tzinfo=datetime.timezone.utc).isoformat(timespec="seconds")
+                out[x["_id"]] = {"exported": t, "file": "", "uploaded_at": t}
+        return out
+
+    def set_day_sources(self, upd):
+        _upsert_many(self.db.days, [({"_id": d}, {"$set": v}) for d, v in upd.items()])
 
     def load_history_rows(self, hist):
         """Used by the migration: hist is {month: {sku_id: units}}."""

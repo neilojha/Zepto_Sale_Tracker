@@ -22,6 +22,7 @@ def migrate(src, dst):
     h = src.hist()
     dst.load_history_rows(h)
     print(f"monthly history: {sum(len(v) for v in h.values())} rows copied")
+    dst.set_day_sources(src.day_sources())
     if os.path.exists(src.log_f):
         log = pd.read_csv(src.log_f)
         if len(dst.db.mapping_log.find_one({}) or []) == 0:
