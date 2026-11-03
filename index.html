@@ -85,6 +85,9 @@ tr.chgd td{background:color-mix(in srgb,var(--accent2) 12%,transparent)}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chips button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:20px;padding:5px 12px;font:600 12px var(--body);cursor:pointer}
 .chips button[aria-pressed="true"]{background:var(--accent2);border-color:var(--accent2);color:#fff}
+#cCat{user-select:none;-webkit-user-select:none}
+@media (hover:none){.mouse-only{display:none}}
+@media (hover:hover){.touch-only{display:none}}
 .filter .rn{font:500 12px var(--mono);color:var(--muted)}
 .basis{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:13px;color:var(--muted)}
 .basis button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:20px;padding:6px 14px;font:600 13px var(--body);cursor:pointer}
@@ -206,7 +209,8 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
 
     <section class="wide"><h2>Category contribution by date</h2><div class="note" id="catMixNote"></div>
       <div class="chart" style="height:320px"><canvas id="cCat" role="img" aria-label="Share of sales by category for each date"></canvas></div>
-      <div class="tool" style="margin:10px 0 6px"><label>Breakdown for <select id="ovCatDay" aria-label="Date for the category breakdown"></select></label><span class="note" style="margin:0">or click a bar in the chart</span></div>
+      <div class="tool" style="margin:10px 0 6px" role="group" aria-label="Dates for the category breakdown"><span>Breakdown from</span><input type="date" id="ovCatFrom" aria-label="Breakdown from"><span>to</span><input type="date" id="ovCatTo" aria-label="Breakdown to">
+        <div class="chips" id="ovCatChips"></div><span class="note mouse-only" style="margin:0">or click a bar for one day, then Shift+click another for a range</span><span class="note touch-only" style="margin:0">or tap a bar for one day</span></div>
       <div class="tscroll" id="ovCatTable"></div></section>
   </div>
 </div>
@@ -692,13 +696,55 @@ function drawOverview(){
   drawCatByDate(c);
   const un=DATA.skus.filter(s=>s.cat==="Unmapped"&&sum(s.q,0,T-1)>0);
   $("catMixNote").innerHTML=(un.length?`${un.length} SKU${un.length>1?"s":""} with sales in this range ${un.length>1?"have":"has"} no category yet and show as Uncategorised. <a href="#" id="goMap" style="color:var(--accent)">Map ${un.length>1?"them":"it"} on the Mapping tab</a>. `:"")+
-    "Each bar is one date in the selected range, split by each category's share of that day's sales (categories from the Mapping tab). Pick a date below, or click a bar, to see its category breakdown.";
+    "Each bar is one date in the selected range, split by each category's share of that day's sales (categories from the Mapping tab). Pick dates below, or click the bars, to see the category breakdown for one day or a range.";
   const gm=$("goMap");if(gm)gm.onclick=e=>{e.preventDefault();MAPVIEW="sales";show("map")};
 }
 
-// Category contribution by date (Overview): each date's sales split by category, and one date's breakdown in a table.
+// Category contribution by date (Overview): each date's sales split by category, and the breakdown for one day or a range in a table.
 // Colours follow each category's overall size, so they stay the same whatever dates are selected.
-let OVCD="";   // the date shown in the breakdown table ("" = always the latest selected date, "all" = the whole selection)
+// The dates in the table: the "latest" selected day, the "last7" selected days, "all" selected dates (the chips; these follow
+// new uploads and date changes), or a fixed "range" from..to picked in the boxes or on the chart, which keeps only the uploaded
+// days inside the selected dates (and shows the latest day when none of it is selected).
+let OVCR={mode:"latest"},OVSPAN=[0,0],OVANCHOR=null;
+function ovCatSpan(){   // -> [lo,hi] indexes into days, and whether a fixed range fell outside the selected dates
+  const last=T-1;
+  if(OVCR.mode==="all")return[0,last,false];
+  if(OVCR.mode==="last7")return[Math.max(0,T-7),last,false];
+  if(OVCR.mode==="range"){
+    const lo=days.findIndex(d=>d>=OVCR.from);let hi=-1;
+    for(let i=last;i>=0;i--)if(days[i]<=OVCR.to){hi=i;break}
+    if(lo>=0&&hi>=lo)return[lo,hi,false];
+    return[last,last,true];
+  }
+  return[last,last,false];
+}
+function setOvCat(f,t){
+  if(f>t)[f,t]=[t,f];
+  const a=days[0],z=days[T-1];
+  if(f<a)f=a;if(t>z)t=z;if(f>t)f=t=f>z?z:a;
+  // just the newest uploaded day keeps following new uploads, like the "Latest day" chip; any other pick stays fixed
+  OVCR=f===z&&z===RAW.days[RAW.days.length-1]?{mode:"latest"}:{mode:"range",from:f,to:t};
+  drawCatDayTable(C());
+}
+// the date boxes: keep the end just picked and move the other one to meet it if they cross; wait while a box is being cleared
+function ovCatBox(e){
+  let f=$("ovCatFrom").value,t=$("ovCatTo").value;
+  if(!f||!t)return;
+  if(f>t){if(e.target.id==="ovCatFrom")t=f;else f=t}
+  OVANCHOR=null;setOvCat(f,t);
+}
+function ovCatBoxes(){   // show the dates in the table, but leave a box alone while someone is typing in it
+  const a=document.activeElement;
+  if(a!==$("ovCatFrom"))$("ovCatFrom").value=days[OVSPAN[0]];
+  if(a!==$("ovCatTo"))$("ovCatTo").value=days[OVSPAN[1]];
+}
+// outlines the bars the breakdown table covers (nothing when it covers every bar)
+const ovCatMark={id:"ovCatMark",afterDatasetsDraw(ch){
+  const n=ch.data.labels.length,[lo,hi]=OVSPAN;
+  if(!n||(lo<=0&&hi>=n-1))return;
+  const x=ch.scales.x,a=ch.chartArea,w=(x.right-x.left)/n,ctx=ch.ctx;
+  const l=Math.max(x.left,x.getPixelForValue(lo)-w/2),r=Math.min(x.right,x.getPixelForValue(hi)+w/2);
+  ctx.save();ctx.strokeStyle=css("--fg");ctx.lineWidth=2;ctx.strokeRect(l,a.top-1,r-l,a.bottom-a.top+2);ctx.restore()}};
 function catRank(){return[...new Set(RAW.skus.map(s=>s.cat))].map(cat=>({cat,t:RAW.skus.filter(s=>s.cat===cat).reduce((a,s)=>a+s.q.reduce((x,y)=>x+y,0),0)})).sort((a,b)=>b.t-a.t).map(x=>x.cat)}
 function drawCatByDate(c){
   const rank=catRank(),loose=cat=>cat==="Unmapped"||cat==="Other",nameOf=cat=>cat==="Unmapped"?"Uncategorised":cat;
@@ -709,39 +755,58 @@ function drawCatByDate(c){
   const labels=days.map((_,i)=>lbl(i));
   mk("cCat",{type:"bar",data:{labels,datasets:cats.map(cat=>({label:nameOf(cat),backgroundColor:colour(cat),borderWidth:0,
       data:days.map((_,i)=>dayV[i]>0?catDay(cat,i)/dayV[i]*100:0),raw:days.map((_,i)=>catDay(cat,i))}))},
-    options:{interaction:{mode:"index",intersect:false},onClick:(e,els)=>{if(els&&els.length){const i=els[0].index;OVCD=i===T-1?"":days[i];drawCatDayTable(c)}},
+    plugins:[ovCatMark],
+    options:{interaction:{mode:"index",intersect:false},onClick:(e,els)=>{if(!els||!els.length)return;const d=days[els[0].index];
+        // Shift+click runs from the day last clicked to this one; with no such day it stretches the current dates to reach this one
+        if(!(e.native&&e.native.shiftKey)){OVANCHOR=d;return setOvCat(d,d)}
+        if(!(OVANCHOR&&days.includes(OVANCHOR))){const i=els[0].index,[lo,hi]=OVSPAN;OVANCHOR=days[i<lo?hi:lo]}
+        setOvCat(OVANCHOR,d)},
       plugins:{legend:legendOn(),tooltip:{itemSort:(a,b)=>b.raw-a.raw,filter:x=>x.raw>0,callbacks:{label:x=>`${x.dataset.label}: ${x.raw.toFixed(1)}% (${fv(x.dataset.raw[x.dataIndex])})`}}},
       scales:{x:{stacked:true,grid:{display:false},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:16}},y:{stacked:true,min:0,max:100,grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}}}}});
-  const sel=$("ovCatDay"),sig=days.join("|");
-  if(sel.dataset.sig!==sig){sel.dataset.sig=sig;
-    sel.innerHTML=`<option value="all">All selected dates (${lbl(0)} to ${lbl(T-1)})</option>`+[...days].map((d,i)=>[d,i]).reverse().map(([d,i])=>`<option value="${d}">${new Date(d+"T00:00:00").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}</option>`).join("")}
+  $("ovCatFrom").min=$("ovCatTo").min=days[0];$("ovCatFrom").max=$("ovCatTo").max=days[T-1];
+  const presets=[["latest",`Latest day (${lbl(T-1)})`],T>7?["last7",`Last 7 days (${lbl(T-7)} to ${lbl(T-1)})`]:null,T>1?["all",`All selected dates (${T} days)`]:null].filter(Boolean);
+  $("ovCatChips").innerHTML=presets.map(p=>`<button data-m="${p[0]}" aria-pressed="false">${p[1]}</button>`).join("");
+  $("ovCatChips").querySelectorAll("button").forEach(b=>b.onclick=()=>{OVCR={mode:b.dataset.m};OVANCHOR=null;drawCatDayTable(C())});
   drawCatDayTable(c);
 }
 function drawCatDayTable(c){
-  const day=OVCD==="all"?"all":days.includes(OVCD)?OVCD:days[T-1];   // OVCD itself keeps "" so it follows new uploads
-  $("ovCatDay").value=day;
-  const all=day==="all",i=all?-1:days.indexOf(day);
-  const lo=all?0:i,hi=all?T-1:i,rank=catRank();
-  // the previous uploaded day, even when it is just before the selected dates; valued the same way as the selection
-  const ri=all?-1:RAW.days.indexOf(day),pd=ri>0?RAW.days[ri-1]:null,rawById={};
-  if(pd)RAW.skus.forEach(s=>rawById[s.id]=rawVal(s)[ri-1]);
-  const gap=pd&&addDays(pd,1)!==day;
+  const [lo,hi,outside]=ovCatSpan(),n=hi-lo+1,one=n===1,from=days[lo],to=days[hi],rank=catRank();
+  OVSPAN=[lo,hi];ovCatBoxes();
+  // a chip is lit when the table shows exactly its dates, however they were picked
+  const lit={latest:lo===T-1&&hi===T-1,last7:T>7&&lo===T-7&&hi===T-1,all:lo===0&&hi===T-1};
+  $("ovCatChips").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",!!lit[b.dataset.m]));
+  if(charts.cCat)charts.cCat.draw();
+  // say when the dates picked are not all shown: days with no upload, or outside the dates selected at the top
+  const picked=OVCR.mode!=="range"?"":outside?` You picked ${fd(OVCR.from)}${OVCR.from!==OVCR.to?` to ${fd(OVCR.to)}`:""}, which is outside the dates selected at the top, so this shows the latest day.`
+    :OVCR.from!==from||OVCR.to!==to?` You picked ${fd(OVCR.from)}${OVCR.from!==OVCR.to?` to ${fd(OVCR.to)}`:""}; ${OVCR.from<days[0]||OVCR.to>days[T-1]?"only the part inside the dates selected at the top is shown":"days with no upload are left out"}.`:"";
+  // Compared with the same number of uploaded days just before (for one day, the previous uploaded day), even when they
+  // fall before the selected dates; valued the same way as the selection
+  const ri=RAW.days.indexOf(from),cmp=ri>=n,plo=ri-n,phi=ri-1,rawById={};
+  if(cmp)RAW.skus.forEach(s=>{const a=rawVal(s);let t=0;for(let k=plo;k<=phi;k++)t+=a[k]||0;rawById[s.id]=t});
+  const pFrom=cmp?RAW.days[plo]:null,pTo=cmp?RAW.days[phi]:null;
+  const span=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5)+1;   // calendar days, both ends included
+  const gap=cmp&&(addDays(pTo,1)!==from||span(pFrom,pTo)!==span(from,to));   // not simply the days right before
+  const prevName=cmp?(one?fd(pFrom):`${fd(pFrom)} to ${fd(pTo)}`):"";
   const byCat={};DATA.skus.forEach(s=>(byCat[s.cat]??=[]).push(s));
   const unpriced=(BASIS==="lp"||BASIS==="sp")?DATA.skus.filter(s=>!(BASIS==="lp"?s.lp:s.sp)).reduce((a,s)=>a+sum(s.q,lo,hi),0):0;
   const rows=Object.entries(byCat).map(([cat,ss])=>{
-    const v=ss.reduce((a,s)=>a+sum(s.v,lo,hi),0),q=ss.reduce((a,s)=>a+sum(s.q,lo,hi),0),n=ss.filter(s=>sum(s.q,lo,hi)>0).length;
-    const pv=pd?ss.reduce((a,s)=>a+(rawById[s.id]||0),0):null;
+    const v=ss.reduce((a,s)=>a+sum(s.v,lo,hi),0),q=ss.reduce((a,s)=>a+sum(s.q,lo,hi),0),k=ss.filter(s=>sum(s.q,lo,hi)>0).length;
+    const pv=cmp?ss.reduce((a,s)=>a+(rawById[s.id]||0),0):null;
     const top=ss.map(s=>({s,v:sum(s.v,lo,hi)})).sort((a,b)=>b.v-a.v)[0];
-    return{cat,v,q,n,pv,top:top&&top.v>0?top:null}}).filter(r=>r.v>0||r.q>0||(r.pv||0)>0);
-  const tv=rows.reduce((a,r)=>a+r.v,0),tq=rows.reduce((a,r)=>a+r.q,0),tpv=pd?rows.reduce((a,r)=>a+(r.pv||0),0):null;
+    return{cat,v,q,k,pv,top:top&&top.v>0?top:null}}).filter(r=>r.v>0||r.q>0||(r.pv||0)>0);
+  const tv=rows.reduce((a,r)=>a+r.v,0),tq=rows.reduce((a,r)=>a+r.q,0),tpv=cmp?rows.reduce((a,r)=>a+(r.pv||0),0):null;
   rows.sort((a,b)=>b.v-a.v);
   const dot=cat=>`<i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${cat==="Unmapped"?css("--muted"):c[rank.indexOf(cat)%12]};margin-right:8px"></i>`;
   const delta=(v,pv)=>pv==null?"n/a":`<span class="${v-pv>0?"pos":v-pv<0?"neg":""}">${v-pv>=0?"+":"−"}${fv(Math.abs(v-pv))}</span>${pv>0?` <span class="note" style="margin:0">(${pc(chg(v,pv))})</span>`:""}`;
-  const when=all?`${lbl(0)} to ${lbl(T-1)} (${T} days)`:new Date(day+"T00:00:00").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"short",year:"numeric"});
-  $("ovCatTable").innerHTML=`<div class="note" style="margin:0 0 6px">${when}: ${fv(tv)} across ${rows.length} categor${rows.length===1?"y":"ies"}${all?` · ${fvd(tv/T)} a day on average`:pd?` · ${delta(tv,tpv)} against ${fd(pd)}${gap?" (the previous uploaded day)":""}`:""}.${unpriced?` <b style="color:var(--bad)">${num(unpriced)} units are from SKUs with no ${BASIS.toUpperCase()}, so they count in Units but add nothing to Sales.</b>`:""}</div>
-    <table><thead><tr><th class="l">Category</th><th>Sales</th><th>Share</th><th>Units</th><th>SKUs sold</th>${all?"<th>Per day</th>":`<th>${pd?`Vs ${fd(pd)}`:"Vs previous day"}</th>`}<th class="l">Top SKU</th></tr></thead><tbody>${rows.length?rows.map(r=>
-      `<tr><td class="l">${dot(r.cat)}${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</td><td>${fv(r.v)}</td><td>${tv>0?(r.v/tv*100).toFixed(1)+"%":"n/a"}</td><td>${num(r.q)}</td><td>${r.n}</td><td>${all?fvd(r.v/T):delta(r.v,r.pv)}</td><td class="l n">${r.top?`${esc(r.top.s.name)} <span class="note" style="margin:0">(${fv(r.top.v)})</span>`:"n/a"}</td></tr>`).join(""):'<tr><td class="n" colspan="7">No sales on this date.</td></tr>'}</tbody>
-    ${rows.length?`<tfoot><tr class="tot"><td class="n">All categories</td><td>${fv(tv)}</td><td>${tv>0?"100%":"n/a"}</td><td>${num(tq)}</td><td>${rows.reduce((a,r)=>a+r.n,0)}</td><td>${all?fvd(tv/T):delta(tv,tpv)}</td><td></td></tr></tfoot>`:""}</table>`;
+  const cal=span(from,to),when=one?new Date(from+"T00:00:00").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"short",year:"numeric"})
+    :`${fd(from)} to ${fd(to)} (${n===cal?`${n} days`:`${n} of ${cal} days uploaded`})`;
+  const vs=cmp?` · ${delta(tv,tpv)} against ${prevName}${gap?` (the previous ${one?"uploaded day":n+" uploaded days"})`:""}`
+    :` · nothing to compare with: ${ri===0?"no uploaded days":`only ${ri} uploaded day${ri>1?"s":""}`} before ${fd(from)}`;
+  const cols=6+(one?0:1)+(cmp?1:0),sold=rows.filter(r=>r.v>0||r.q>0).length;   // rows that sold only in the comparison days are not counted
+  $("ovCatTable").innerHTML=`<div class="note" style="margin:0 0 6px">${when}: ${fv(tv)} across ${sold} categor${sold===1?"y":"ies"}${one?"":` · ${fvd(tv/n)} a day on average`}${vs}.${picked}${unpriced?` <b style="color:var(--bad)">${num(unpriced)} unit${unpriced===1?" is":"s are"} from SKUs with no ${BASIS.toUpperCase()}, so ${unpriced===1?"it counts":"they count"} in Units but add${unpriced===1?"s":""} nothing to Sales.</b>`:""}</div>
+    <table><thead><tr><th class="l">Category</th><th>Sales</th><th>Share</th><th>Units</th><th>SKUs sold</th>${one?"":"<th>Per day</th>"}${cmp?`<th>Vs ${esc(prevName)}</th>`:""}<th class="l">Top SKU</th></tr></thead><tbody>${rows.length?rows.map(r=>
+      `<tr><td class="l">${dot(r.cat)}${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</td><td>${fv(r.v)}</td><td>${tv>0?(r.v/tv*100).toFixed(1)+"%":"n/a"}</td><td>${num(r.q)}</td><td>${r.k}</td>${one?"":`<td>${fvd(r.v/n)}</td>`}${cmp?`<td>${delta(r.v,r.pv)}</td>`:""}<td class="l n">${r.top?`${esc(r.top.s.name)} <span class="note" style="margin:0">(${fv(r.top.v)})</span>`:"n/a"}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols}">No sales ${one?"on this date":"in these dates"}.</td></tr>`}</tbody>
+    ${rows.length?`<tfoot><tr class="tot"><td class="n">All categories</td><td>${fv(tv)}</td><td>${tv>0?"100%":"n/a"}</td><td>${num(tq)}</td><td>${rows.reduce((a,r)=>a+r.k,0)}</td>${one?"":`<td>${fvd(tv/n)}</td>`}${cmp?`<td>${delta(tv,tpv)}</td>`:""}<td></td></tr></tfoot>`:""}</table>`;
 }
 
 /* ---------- growth ---------- */
@@ -2042,7 +2107,8 @@ addEventListener("drop",e=>{e.preventDefault();document.body.classList.remove("d
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.tab));
 const dateChanged=()=>{const f=$("dFrom").value,t2=$("dTo").value;if(f&&t2)setRange({mode:"custom",from:f,to:t2})};
 $("dFrom").onchange=dateChanged;
-$("ovCatDay").onchange=e=>{OVCD=e.target.value===days[T-1]?"":e.target.value;drawCatDayTable(C())};$("dTo").onchange=dateChanged;
+$("cCat").addEventListener("mousedown",e=>{if(e.shiftKey)e.preventDefault()});   // Shift+click picks a range, not page text
+$("ovCatFrom").onchange=$("ovCatTo").onchange=ovCatBox;$("ovCatFrom").onblur=$("ovCatTo").onblur=()=>setTimeout(ovCatBoxes);$("dTo").onchange=dateChanged;
 try{const b=localStorage.getItem("zbasis");if(["lp","sp","gmv"].includes(b))BASIS=b}catch(e){}
 document.querySelectorAll(".basis button").forEach(b=>b.onclick=()=>{BASIS=b.dataset.b;try{localStorage.setItem("zbasis",BASIS)}catch(e){}if(DATA){applyBasis();draw()}});
 $("mapFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)mapUpload(f)};
