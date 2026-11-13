@@ -208,6 +208,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
     <section class="wide"><h2>Daily sales</h2><div class="note">Bars are each day. The line is the 7-day average, which smooths out spikes and shows the real direction.</div><div class="chart tall"><canvas id="cDaily" role="img" aria-label="Daily sales with 7-day average"></canvas></div></section>
 
     <section class="wide"><h2>Category contribution by date</h2><div class="note" id="catMixNote"></div>
+      <div class="tool" style="margin:8px 0 10px" role="group" aria-label="Categories shown"><span>Show</span><div class="chips" id="ovCatScope"><button data-s="all" aria-pressed="true">All categories</button><button data-s="non" aria-pressed="false">Non-plants</button></div></div>
       <div class="chart" style="height:320px"><canvas id="cCat" role="img" aria-label="Share of sales by category for each date"></canvas></div>
       <div class="tool" style="margin:10px 0 6px" role="group" aria-label="Dates for the category breakdown"><span>Breakdown from</span><input type="date" id="ovCatFrom" aria-label="Breakdown from"><span>to</span><input type="date" id="ovCatTo" aria-label="Breakdown to">
         <div class="chips" id="ovCatChips"></div><span class="note mouse-only" style="margin:0">or click a bar for one day, then Shift+click another for a range</span><span class="note touch-only" style="margin:0">or tap a bar for one day</span></div>
@@ -694,9 +695,12 @@ function drawOverview(){
     {type:"line",label:"7-day average",data:ma,borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:0,tension:.3,order:1}]},
     options:{plugins:{legend:legendOn(),tooltip:tipMoney},scales:{x:xPlain(),y:yMoney()}}});
   drawCatByDate(c);
-  const un=DATA.skus.filter(s=>s.cat==="Unmapped"&&sum(s.q,0,T-1)>0);
-  $("catMixNote").innerHTML=(un.length?`${un.length} SKU${un.length>1?"s":""} with sales in this range ${un.length>1?"have":"has"} no category yet and show as Uncategorised. <a href="#" id="goMap" style="color:var(--accent)">Map ${un.length>1?"them":"it"} on the Mapping tab</a>. `:"")+
-    "Each bar is one date in the selected range, split by each category's share of that day's sales (categories from the Mapping tab). Pick dates below, or click the bars, to see the category breakdown for one day or a range.";
+}
+function catMixNote(){
+  const un=DATA.skus.filter(s=>s.cat==="Unmapped"&&sum(s.q,0,T-1)>0),non=OVSCOPE==="non";
+  $("catMixNote").innerHTML=(un.length?`${un.length} SKU${un.length>1?"s":""} with sales in this range ${un.length>1?"have":"has"} no category yet and ${un.length>1?"show":"shows"} as Uncategorised${non?", counted with the non-plants as on the other tabs":""}. <a href="#" id="goMap" style="color:var(--accent)">Map ${un.length>1?"them":"it"} on the Mapping tab</a>. `:"")+
+    (non?"Each bar is one date in the selected range, split by each vertical's share of that day's non-plant sales (every category from the Mapping tab other than Plant). Pick dates below, or click the bars, to see the verticals for one day or a range."
+      :"Each bar is one date in the selected range, split by each category's share of that day's sales (categories from the Mapping tab). Pick dates below, or click the bars, to see the category breakdown for one day or a range.");
   const gm=$("goMap");if(gm)gm.onclick=e=>{e.preventDefault();MAPVIEW="sales";show("map")};
 }
 
@@ -706,6 +710,10 @@ function drawOverview(){
 // new uploads and date changes), or a fixed "range" from..to picked in the boxes or on the chart, which keeps only the uploaded
 // days inside the selected dates (and shows the latest day when none of it is selected).
 let OVCR={mode:"latest"},OVSPAN=[0,0],OVANCHOR=null;
+// "all" categories, or "non": only the non-plant verticals (every Mapping tab category that isPlant does not match, plus
+// Uncategorised, as on the other tabs), with shares out of non-plant sales so the smaller verticals are readable. Remembered on this browser.
+let OVSCOPE=(()=>{try{return localStorage.getItem("zovscope")==="non"?"non":"all"}catch(e){return"all"}})();
+const ovInScope=cat=>OVSCOPE==="all"||!isPlant(cat);
 function ovCatSpan(){   // -> [lo,hi] indexes into days, and whether a fixed range fell outside the selected dates
   const last=T-1;
   if(OVCR.mode==="all")return[0,last,false];
@@ -751,23 +759,37 @@ function drawCatByDate(c){
   const colour=cat=>cat==="Unmapped"?css("--muted"):c[rank.indexOf(cat)%12];
   const byCat={};DATA.skus.forEach(s=>(byCat[s.cat]??=[]).push(s));
   const catDay=(cat,i)=>(byCat[cat]||[]).reduce((a,s)=>a+s.v[i],0);
-  const cats=Object.keys(byCat).filter(cat=>byCat[cat].some(s=>s.v.some(x=>x>0))).sort((a,b)=>(loose(a)-loose(b))||(byCat[b].reduce((t,s)=>t+sum(s.v,0,T-1),0)-byCat[a].reduce((t,s)=>t+sum(s.v,0,T-1),0)));
+  const non=OVSCOPE==="non";
+  $("ovCatScope").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===OVSCOPE));
+  $("cCat").setAttribute("aria-label",non?"Share of non-plant sales by vertical for each date":"Share of sales by category for each date");
+  catMixNote();
+  const cats=Object.keys(byCat).filter(cat=>ovInScope(cat)&&byCat[cat].some(s=>s.v.some(x=>x>0))).sort((a,b)=>(loose(a)-loose(b))||(byCat[b].reduce((t,s)=>t+sum(s.v,0,T-1),0)-byCat[a].reduce((t,s)=>t+sum(s.v,0,T-1),0)));
+  const base=days.map((_,i)=>cats.reduce((a,cat)=>a+catDay(cat,i),0));   // each bar's 100%: that day's sales in the categories shown
   const labels=days.map((_,i)=>lbl(i));
   mk("cCat",{type:"bar",data:{labels,datasets:cats.map(cat=>({label:nameOf(cat),backgroundColor:colour(cat),borderWidth:0,
-      data:days.map((_,i)=>dayV[i]>0?catDay(cat,i)/dayV[i]*100:0),raw:days.map((_,i)=>catDay(cat,i))}))},
+      data:days.map((_,i)=>base[i]>0?catDay(cat,i)/base[i]*100:0),raw:days.map((_,i)=>catDay(cat,i))}))},
     plugins:[ovCatMark],
     options:{interaction:{mode:"index",intersect:false},onClick:(e,els)=>{if(!els||!els.length)return;const d=days[els[0].index];
         // Shift+click runs from the day last clicked to this one; with no such day it stretches the current dates to reach this one
         if(!(e.native&&e.native.shiftKey)){OVANCHOR=d;return setOvCat(d,d)}
         if(!(OVANCHOR&&days.includes(OVANCHOR))){const i=els[0].index,[lo,hi]=OVSPAN;OVANCHOR=days[i<lo?hi:lo]}
         setOvCat(OVANCHOR,d)},
-      plugins:{legend:legendOn(),tooltip:{itemSort:(a,b)=>b.raw-a.raw,filter:x=>x.raw>0,callbacks:{label:x=>`${x.dataset.label}: ${x.raw.toFixed(1)}% (${fv(x.dataset.raw[x.dataIndex])})`}}},
+      // a day with no non-plant sales keeps one tooltip line, so hovering its empty bar still says so
+      plugins:{legend:legendOn(),tooltip:{itemSort:(a,b)=>b.raw-a.raw,filter:x=>x.raw>0||(non&&!base[x.dataIndex]&&x.datasetIndex===0),
+        callbacks:{label:x=>non&&!base[x.dataIndex]?"No non-plant sales":`${x.dataset.label}: ${x.raw.toFixed(1)}% (${fv(x.dataset.raw[x.dataIndex])})`,
+        footer:its=>{if(!non||!its.length)return"";const i=its[0].dataIndex;return`Non-plants: ${fv(base[i])}${dayV[i]>0?`, ${(base[i]/dayV[i]*100).toFixed(1)}% of the day's sales`:""}`}}}},
       scales:{x:{stacked:true,grid:{display:false},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:16}},y:{stacked:true,min:0,max:100,grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}}}}});
   $("ovCatFrom").min=$("ovCatTo").min=days[0];$("ovCatFrom").max=$("ovCatTo").max=days[T-1];
   const presets=[["latest",`Latest day (${lbl(T-1)})`],T>7?["last7",`Last 7 days (${lbl(T-7)} to ${lbl(T-1)})`]:null,T>1?["all",`All selected dates (${T} days)`]:null].filter(Boolean);
   $("ovCatChips").innerHTML=presets.map(p=>`<button data-m="${p[0]}" aria-pressed="false">${p[1]}</button>`).join("");
   $("ovCatChips").querySelectorAll("button").forEach(b=>b.onclick=()=>{OVCR={mode:b.dataset.m};OVANCHOR=null;drawCatDayTable(C())});
   drawCatDayTable(c);
+}
+function setOvScope(s){
+  OVSCOPE=s==="non"?"non":"all";
+  try{localStorage.setItem("zovscope",OVSCOPE)}catch(e){}
+  $("ovCatScope").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===OVSCOPE));
+  if(DATA)drawCatByDate(C());   // before the data has loaded, the choice just waits for the first draw
 }
 function drawCatDayTable(c){
   const [lo,hi,outside]=ovCatSpan(),n=hi-lo+1,one=n===1,from=days[lo],to=days[hi],rank=catRank();
@@ -787,8 +809,10 @@ function drawCatDayTable(c){
   const span=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5)+1;   // calendar days, both ends included
   const gap=cmp&&(addDays(pTo,1)!==from||span(pFrom,pTo)!==span(from,to));   // not simply the days right before
   const prevName=cmp?(one?fd(pFrom):`${fd(pFrom)} to ${fd(pTo)}`):"";
-  const byCat={};DATA.skus.forEach(s=>(byCat[s.cat]??=[]).push(s));
-  const unpriced=(BASIS==="lp"||BASIS==="sp")?DATA.skus.filter(s=>!(BASIS==="lp"?s.lp:s.sp)).reduce((a,s)=>a+sum(s.q,lo,hi),0):0;
+  const non=OVSCOPE==="non",shown=DATA.skus.filter(s=>ovInScope(s.cat));
+  const byCat={};shown.forEach(s=>(byCat[s.cat]??=[]).push(s));
+  const unpriced=(BASIS==="lp"||BASIS==="sp")?shown.filter(s=>!(BASIS==="lp"?s.lp:s.sp)).reduce((a,s)=>a+sum(s.q,lo,hi),0):0;
+  const allV=DATA.skus.reduce((a,s)=>a+sum(s.v,lo,hi),0);   // every category, for the non-plant share of sales
   const rows=Object.entries(byCat).map(([cat,ss])=>{
     const v=ss.reduce((a,s)=>a+sum(s.v,lo,hi),0),q=ss.reduce((a,s)=>a+sum(s.q,lo,hi),0),k=ss.filter(s=>sum(s.q,lo,hi)>0).length;
     const pv=cmp?ss.reduce((a,s)=>a+(rawById[s.id]||0),0):null;
@@ -803,10 +827,11 @@ function drawCatDayTable(c){
   const vs=cmp?` · ${delta(tv,tpv)} against ${prevName}${gap?` (the previous ${one?"uploaded day":n+" uploaded days"})`:""}`
     :` · nothing to compare with: ${ri===0?"no uploaded days":`only ${ri} uploaded day${ri>1?"s":""}`} before ${fd(from)}`;
   const cols=6+(one?0:1)+(cmp?1:0),sold=rows.filter(r=>r.v>0||r.q>0).length;   // rows that sold only in the comparison days are not counted
-  $("ovCatTable").innerHTML=`<div class="note" style="margin:0 0 6px">${when}: ${fv(tv)} across ${sold} categor${sold===1?"y":"ies"}${one?"":` · ${fvd(tv/n)} a day on average`}${vs}.${picked}${unpriced?` <b style="color:var(--bad)">${num(unpriced)} unit${unpriced===1?" is":"s are"} from SKUs with no ${BASIS.toUpperCase()}, so ${unpriced===1?"it counts":"they count"} in Units but add${unpriced===1?"s":""} nothing to Sales.</b>`:""}</div>
-    <table><thead><tr><th class="l">Category</th><th>Sales</th><th>Share</th><th>Units</th><th>SKUs sold</th>${one?"":"<th>Per day</th>"}${cmp?`<th>Vs ${esc(prevName)}</th>`:""}<th class="l">Top SKU</th></tr></thead><tbody>${rows.length?rows.map(r=>
-      `<tr><td class="l">${dot(r.cat)}${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</td><td>${fv(r.v)}</td><td>${tv>0?(r.v/tv*100).toFixed(1)+"%":"n/a"}</td><td>${num(r.q)}</td><td>${r.k}</td>${one?"":`<td>${fvd(r.v/n)}</td>`}${cmp?`<td>${delta(r.v,r.pv)}</td>`:""}<td class="l n">${r.top?`${esc(r.top.s.name)} <span class="note" style="margin:0">(${fv(r.top.v)})</span>`:"n/a"}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols}">No sales ${one?"on this date":"in these dates"}.</td></tr>`}</tbody>
-    ${rows.length?`<tfoot><tr class="tot"><td class="n">All categories</td><td>${fv(tv)}</td><td>${tv>0?"100%":"n/a"}</td><td>${num(tq)}</td><td>${rows.reduce((a,r)=>a+r.k,0)}</td>${one?"":`<td>${fvd(tv/n)}</td>`}${cmp?`<td>${delta(tv,tpv)}</td>`:""}<td></td></tr></tfoot>`:""}</table>`;
+  const unit=non?["vertical","verticals"]:["category","categories"];
+  $("ovCatTable").innerHTML=`<div class="note" style="margin:0 0 6px">${when}: ${non?"non-plant sales ":""}${fv(tv)} across ${sold} ${unit[sold===1?0:1]}${non&&allV>0?` (${(tv/allV*100).toFixed(1)}% of all sales)`:""}${one?"":` · ${fvd(tv/n)} a day on average`}${vs}.${picked}${unpriced?` <b style="color:var(--bad)">${num(unpriced)} unit${unpriced===1?" is":"s are"} from SKUs with no ${BASIS.toUpperCase()}, so ${unpriced===1?"it counts":"they count"} in Units but add${unpriced===1?"s":""} nothing to Sales.</b>`:""}</div>
+    <table><thead><tr><th class="l">${non?"Vertical":"Category"}</th><th>Sales</th><th>${non?"Share of non-plants":"Share"}</th><th>Units</th><th>SKUs sold</th>${one?"":"<th>Per day</th>"}${cmp?`<th>Vs ${esc(prevName)}</th>`:""}<th class="l">Top SKU</th></tr></thead><tbody>${rows.length?rows.map(r=>
+      `<tr><td class="l">${dot(r.cat)}${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</td><td>${fv(r.v)}</td><td>${tv>0?(r.v/tv*100).toFixed(1)+"%":"n/a"}</td><td>${num(r.q)}</td><td>${r.k}</td>${one?"":`<td>${fvd(r.v/n)}</td>`}${cmp?`<td>${delta(r.v,r.pv)}</td>`:""}<td class="l n">${r.top?`${esc(r.top.s.name)} <span class="note" style="margin:0">(${fv(r.top.v)})</span>`:"n/a"}</td></tr>`).join(""):`<tr><td class="n" colspan="${cols}">No ${non?"non-plant ":""}sales ${one?"on this date":"in these dates"}.</td></tr>`}</tbody>
+    ${rows.length?`<tfoot><tr class="tot"><td class="n">${non?"All non-plants":"All categories"}</td><td>${fv(tv)}</td><td>${tv>0?"100%":"n/a"}</td><td>${num(tq)}</td><td>${rows.reduce((a,r)=>a+r.k,0)}</td>${one?"":`<td>${fvd(tv/n)}</td>`}${cmp?`<td>${delta(tv,tpv)}</td>`:""}<td></td></tr></tfoot>`:""}</table>`;
 }
 
 /* ---------- growth ---------- */
@@ -2108,6 +2133,7 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.
 const dateChanged=()=>{const f=$("dFrom").value,t2=$("dTo").value;if(f&&t2)setRange({mode:"custom",from:f,to:t2})};
 $("dFrom").onchange=dateChanged;
 $("cCat").addEventListener("mousedown",e=>{if(e.shiftKey)e.preventDefault()});   // Shift+click picks a range, not page text
+$("ovCatScope").querySelectorAll("button").forEach(b=>{b.onclick=()=>setOvScope(b.dataset.s);b.setAttribute("aria-pressed",b.dataset.s===OVSCOPE)});
 $("ovCatFrom").onchange=$("ovCatTo").onchange=ovCatBox;$("ovCatFrom").onblur=$("ovCatTo").onblur=()=>setTimeout(ovCatBoxes);$("dTo").onchange=dateChanged;
 try{const b=localStorage.getItem("zbasis");if(["lp","sp","gmv"].includes(b))BASIS=b}catch(e){}
 document.querySelectorAll(".basis button").forEach(b=>b.onclick=()=>{BASIS=b.dataset.b;try{localStorage.setItem("zbasis",BASIS)}catch(e){}if(DATA){applyBasis();draw()}});
