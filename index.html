@@ -470,6 +470,8 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
 <div class="tab" id="t-map" hidden>
   <div class="tool">
     <span>Show</span><select id="selMap" aria-label="Which SKUs to show"><option value="sales">SKUs that need attention and have sales</option><option value="need">All SKUs that need attention</option><option value="all">All SKUs</option><option value="deleted">Deleted SKUs (restore)</option></select>
+    <select id="mapMonth" aria-label="Count sales in"></select>
+    <button class="btn" id="mapFillLp" type="button" title="For the SKUs shown with no LP, fill in the landing cost from their most recent Zepto PO or GRN. Nothing is saved until you press Save changes.">Fill missing LP from latest PO</button>
     <button class="btn" id="mapSave" type="button">Save changes</button><button class="btn" id="mapAddBtn" type="button">Add SKU</button><span id="mapMsg" role="status"></span>
   </div>
   <div class="tool" style="margin-top:10px">
@@ -1198,8 +1200,36 @@ function drawBau(){
 
 /* ---------- mapping: edit category / LP / SP by hand ---------- */
 const mapStatus=s=>s.cat==="Unmapped"?"Not in master":!s.lp&&!s.sp?"Missing LP and SP":!s.lp?"Missing LP":!s.sp?"Missing SP":"OK";
+// Units and GMV on the Mapping tab count every loaded day, or one month ("2026-11"), so "has sales" can mean "sold this month"
+let MAPMONTH="";
+try{const m=localStorage.getItem("zmapmonth");if(/^\d{4}-\d{2}$/.test(m||""))MAPMONTH=m}catch(e){}
+const mapMonths=()=>[...new Set(RAW.days.map(d=>d.slice(0,7)))].sort().reverse();
 function mapRows(){
-  return RAW.skus.map(s=>({s,id:s.id,name:s.name,status:mapStatus(s),units:s.q.reduce((a,b)=>a+b,0),gmv:s.v.reduce((a,b)=>a+b,0)}));
+  const ix=MAPMONTH?RAW.days.map((d,i)=>d.startsWith(MAPMONTH)?i:-1).filter(i=>i>=0):null;
+  const sum=a=>ix?ix.reduce((t,i)=>t+(a[i]||0),0):a.reduce((t,x)=>t+x,0);
+  return RAW.skus.map(s=>({s,id:s.id,name:s.name,status:mapStatus(s),units:sum(s.q),gmv:sum(s.v)}));
+}
+// Latest landing cost per SKU from Zepto's POs (by PO date) and GRNs (by GRN date): {lc, date, ref}
+function latestCosts(){
+  const out={},put=(sku,lc,date,ref)=>{if(!sku||!(lc>0)||!date)return;const o=out[sku];if(!o||date>o.date)out[sku]={lc,date,ref}};
+  (GROW.po||[]).forEach(r=>put(r[5],+r[10],r[1],"PO "+r[0]));
+  (GROW.grn||[]).forEach(r=>put(r[6],+r[11],r[1],"GRN "+r[0]));
+  return out;
+}
+const MAPFILL={};   // sku id -> where a filled-in LP came from, shown under the LP box until saved
+function fillLpFromPo(){
+  const costs=latestCosts(),shown=[...$("mapTable").querySelectorAll("tr[data-id]")].map(tr=>tr.dataset.id);
+  let filled=0,none=0;
+  shown.forEach(id=>{
+    const s=RAW.skus.find(x=>x.id===id);if(!s)return;
+    const cur=EDITS[id]&&EDITS[id].lp!==undefined?EDITS[id].lp:(s.lp||"");
+    if(cur!==""&&+cur>0)return;
+    const c=costs[id];
+    if(!c){none++;return}
+    (EDITS[id]??={}).lp=String(c.lc);MAPFILL[id]=`${c.ref}, ${fd(c.date)}`;filled++;
+  });
+  drawMap();
+  $("mapMsg").textContent=filled||none?`Filled LP for ${filled} SKU${filled===1?"":"s"} from their latest PO or GRN${none?`; ${none} with no LP have no Zepto PO cost`:""}. Check the shaded rows, then press Save changes.`:"Every SKU shown already has an LP.";
 }
 let DELCONF=null; // id of the SKU whose delete is waiting for confirmation
 function drawMap(){
@@ -1211,16 +1241,22 @@ function drawMap(){
     $("mapTable").innerHTML=gone.length?`<table><thead><tr><th class="l">SKU</th><th class="l">Category</th><th>Units</th><th>GMV</th><th></th></tr></thead><tbody>${gone.map(g=>`<tr><td class="n">${esc(g.name)}<div class="note" style="margin:2px 0 0">${esc(g.id.slice(0,8))}</div></td><td class="l"><span class="tag">${esc(g.cat)}</span></td><td>${num(g.units)}</td><td>${inr(g.gmv)}</td><td><button class="btn" data-act="restore" data-id="${esc(g.id)}" type="button">Restore</button></td></tr>`).join("")}</tbody></table>`:"";
     return;
   }
+  const months=mapMonths(),mm=$("mapMonth");
+  if(MAPMONTH&&!months.includes(MAPMONTH))MAPMONTH="";
+  const mLbl=m=>{const ds=RAW.days.filter(d=>d.startsWith(m)),t=new Date(m+"-01T00:00:00").toLocaleDateString("en-IN",{month:"long",year:"numeric"});return`Sales in ${t} (${fd(ds[0])} – ${fd(ds[ds.length-1])})`};
+  const sig=months.join("|")+RAW.days[RAW.days.length-1];
+  if(mm.dataset.sig!==sig){mm.dataset.sig=sig;mm.innerHTML=`<option value="">Sales on all loaded days (${fd(RAW.days[0])} – ${fd(RAW.days[RAW.days.length-1])})</option>`+months.map(m=>`<option value="${m}">${esc(mLbl(m))}</option>`).join("")}
+  mm.value=MAPMONTH;
   const all=mapRows(),need=all.filter(r=>r.status!=="OK"),withSales=need.filter(r=>r.units>0);
   const rows=(MAPVIEW==="all"?all:MAPVIEW==="need"?need:withSales).sort((a,b)=>b.gmv-a.gmv);
-  $("mapNote").textContent=`${need.length} of ${all.length} SKUs need attention, ${withSales.length} of them have sales (${fv0(withSales.reduce((a,r)=>a+r.gmv,0))} GMV).${gone.length?` ${gone.length} deleted.`:""} Type a category, or pick one from the list. Typing a new name creates a new category. Changed rows are shaded until you press Save.`;
+  $("mapNote").textContent=`${need.length} of ${all.length} SKUs need attention, ${withSales.length} of them have sales ${MAPMONTH?"in "+mLbl(MAPMONTH).replace(/^Sales in /,""):"on the loaded days"} (${fv0(withSales.reduce((a,r)=>a+r.gmv,0))} GMV). Units and GMV count the same period.${gone.length?` ${gone.length} deleted.`:""} Type a category, or pick one from the list. Typing a new name creates a new category. Changed rows are shaded until you press Save.`;
   const cats=[...new Set(RAW.skus.map(s=>s.cat).filter(c=>c!=="Unmapped"))].sort();
   $("catList").innerHTML=cats.map(c=>`<option value="${esc(c)}">`).join("");
   const val=(r,f)=>EDITS[r.id]&&EDITS[r.id][f]!==undefined?EDITS[r.id][f]:f==="category"?(r.s.cat==="Unmapped"?"":r.s.cat):(r.s[f]||"");
   const act=r=>DELCONF===r.id
     ?`<div class="note" style="color:var(--bad);margin:0 0 6px;max-width:230px;white-space:normal">${r.units>0?`This hides ${num(r.units)} units (${inr(r.gmv)}) of sales from every view and download.`:"This SKU has no sales."} You can restore it later.</div><button class="btn danger" data-act="delyes" data-id="${esc(r.id)}" type="button">Yes, delete</button> <button class="btn" data-act="delno" type="button">Cancel</button>`
     :`<button class="btn danger" data-act="delete" data-id="${esc(r.id)}" type="button" aria-label="Delete ${esc(r.name)}">Delete</button>`;
-  $("mapTable").innerHTML=`<table><thead><tr><th class="l">SKU</th><th class="l">Status</th><th>Units</th><th>GMV</th><th class="l">Category</th><th>LP</th><th>SP</th><th>Target ROAS</th><th>Unit target / day</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr data-id="${esc(r.id)}"${EDITS[r.id]?' class="chgd"':""}><td class="n">${esc(r.name)}<div class="note" style="margin:2px 0 0">${esc(r.id.slice(0,8))}</div></td><td class="l"><span class="st${r.status==="OK"?" ok":""}">${r.status}</span></td><td>${num(r.units)}</td><td>${inr(r.gmv)}</td><td class="l"><input class="mapin" list="catList" data-f="category" aria-label="Category for ${esc(r.name)}" value="${esc(val(r,"category"))}" placeholder="Category"></td><td><input class="mapin num" type="number" min="0" step="0.01" data-f="lp" aria-label="LP for ${esc(r.name)}" value="${val(r,"lp")}"></td><td><input class="mapin num" type="number" min="0" step="0.01" data-f="sp" aria-label="SP for ${esc(r.name)}" value="${val(r,"sp")}"></td><td><input class="mapin num" type="number" min="0" step="0.1" data-f="troas" aria-label="Target ROAS for ${esc(r.name)}" value="${val(r,"troas")}"></td><td><input class="mapin num" type="number" min="0" step="1" data-f="utgt" aria-label="Daily unit target for ${esc(r.name)}" value="${val(r,"utgt")}"></td><td class="l">${act(r)}</td></tr>`).join("")}</tbody></table>`;
+  $("mapTable").innerHTML=`<table><thead><tr><th class="l">SKU</th><th class="l">Status</th><th>Units</th><th>GMV</th><th class="l">Category</th><th>LP</th><th>SP</th><th>Target ROAS</th><th>Unit target / day</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr data-id="${esc(r.id)}"${EDITS[r.id]?' class="chgd"':""}><td class="n">${esc(r.name)}<div class="note" style="margin:2px 0 0">${esc(r.id.slice(0,8))}</div></td><td class="l"><span class="st${r.status==="OK"?" ok":""}">${r.status}</span></td><td>${num(r.units)}</td><td>${inr(r.gmv)}</td><td class="l"><input class="mapin" list="catList" data-f="category" aria-label="Category for ${esc(r.name)}" value="${esc(val(r,"category"))}" placeholder="Category"></td><td><input class="mapin num" type="number" min="0" step="0.01" data-f="lp" aria-label="LP for ${esc(r.name)}" value="${val(r,"lp")}">${MAPFILL[r.id]&&EDITS[r.id]&&EDITS[r.id].lp!==undefined?`<div class="note" style="margin:2px 0 0;white-space:nowrap">from ${esc(MAPFILL[r.id])}</div>`:""}</td><td><input class="mapin num" type="number" min="0" step="0.01" data-f="sp" aria-label="SP for ${esc(r.name)}" value="${val(r,"sp")}"></td><td><input class="mapin num" type="number" min="0" step="0.1" data-f="troas" aria-label="Target ROAS for ${esc(r.name)}" value="${val(r,"troas")}"></td><td><input class="mapin num" type="number" min="0" step="1" data-f="utgt" aria-label="Daily unit target for ${esc(r.name)}" value="${val(r,"utgt")}"></td><td class="l">${act(r)}</td></tr>`).join("")}</tbody></table>`;
   $("mapTable").oninput=e=>{
     const inp=e.target.closest("input"),tr=e.target.closest("tr");if(!inp||!tr)return;
     const id=tr.dataset.id,f=inp.dataset.f,sku=RAW.skus.find(x=>x.id===id),orig=f==="category"?(sku.cat==="Unmapped"?"":sku.cat):(sku[f]||"");
@@ -1256,7 +1292,7 @@ async function saveMap(){
   try{
     const r=await fetch("/api/master",{method:"POST",body:JSON.stringify({updates})}),j=await r.json();
     if(!j.ok)throw new Error(j.error);
-    EDITS={};await load();$("mapMsg").textContent=`Saved ${j.saved} SKU${j.saved>1?"s":""}. Every tab now uses the new values.`;
+    EDITS={};Object.keys(MAPFILL).forEach(k=>delete MAPFILL[k]);await load();$("mapMsg").textContent=`Saved ${j.saved} SKU${j.saved>1?"s":""}. Every tab now uses the new values.`;
   }catch(e){msg.textContent="Could not save: "+e.message}
 }
 
@@ -2275,6 +2311,8 @@ $("trMet").onchange=e=>{TRMET=e.target.value;trSave();drawTrend()};
 $("trSm").onchange=e=>{TRSM=+e.target.value;trSave();drawTrend()};
 $("trScale").onchange=e=>{TRSCALE=e.target.value;trSave();drawTrend()};
 $("selMap").onchange=e=>{MAPVIEW=e.target.value;draw()};
+$("mapMonth").onchange=e=>{MAPMONTH=e.target.value;try{localStorage.setItem("zmapmonth",MAPMONTH)}catch(x){}draw()};
+$("mapFillLp").onclick=fillLpFromPo;
 $("mapSave").onclick=saveMap;
 // ---- growth control tower
 const ctChange=()=>{CT.end=$("ctEnd").value||CT.end;CT.n=+$("ctN").value;CT.thr=+$("ctThr").value||10;CT.cover=+$("ctCover").value||7;CT.roas=+$("ctRoas").value||3;ctSave();draw()};
