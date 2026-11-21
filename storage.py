@@ -11,6 +11,7 @@ Everything the dashboard needs from storage is:
   save_master()  write the price list, back up the old one, log the changes
   merge_upload() add a daily sales CSV, replacing any dates it contains
   day_sources()  for each sales day, the export file it last came from (to spot days Zepto may still correct)
+  setting()      small named settings kept with the data, such as where the Google Sheet backup goes
 """
 import os, io, json, datetime, threading, uuid
 import pandas as pd
@@ -28,8 +29,10 @@ LISTING_COLS = ["sku_id", "product_name", "status", "updated"]
 # Zepto Product Performance metrics per SKU and snapshot date. Kept as text so a blank (no figure) stays blank, not 0.
 PERF_COLS = ["date", "sku_id", "product_name", "availability", "view_to_order", "wow", "mom", "contribution", "gmv", "qty"]
 # Zepto purchase order lines (one row per PO and SKU), with what was shipped (ASN) and received (GRN) against each.
+# store_code is Zepto's warehouse code (GUR003M): GRN receipts name the warehouse differently but their VIN PO starts with it.
+# source is "mail" for POs read from Zepto's PO emails, "portal" (or blank, older uploads) for the vendor portal's PO dump.
 PO_COLS = ["po_number", "po_date", "expiry_date", "status", "location", "vendor", "sku_id", "sku_code", "ean", "product_name",
-           "mrp", "landing_cost", "qty", "asn_qty", "grn_qty", "amount"]
+           "mrp", "landing_cost", "qty", "asn_qty", "grn_qty", "amount", "store_code", "source"]
 PO_NUM = ("mrp", "landing_cost", "qty", "asn_qty", "grn_qty", "amount")
 # Zepto GRN report: one row per received PO line, with the GRN date and code. Matched to PO lines by PO number and SKU.
 GRN_COLS = ["grn_code", "grn_date", "po_number", "po_date", "expiry_date", "location", "sku_id", "product_name",
@@ -264,6 +267,24 @@ class CsvStore:
                 json.dump(d, fh, indent=1, sort_keys=True)
             os.replace(tmp, p)
 
+    def setting(self, key, default=None):
+        p = os.path.join(os.path.dirname(self.sales), "settings.json")
+        return (json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}).get(key, default)
+
+    def set_setting(self, key, value):
+        """value: anything JSON can hold; None removes the setting"""
+        p = os.path.join(os.path.dirname(self.sales), "settings.json")
+        with self.lock:
+            d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+            if value is None:
+                d.pop(key, None)
+            else:
+                d[key] = value
+            tmp = p + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(d, fh, indent=1, sort_keys=True)
+            os.replace(tmp, p)
+
 
 # --------------------------------------------------------------------------------------- MongoDB
 class MongoStore:
@@ -455,6 +476,16 @@ class MongoStore:
 
     def set_day_sources(self, upd):
         _upsert_many(self.db.days, [({"_id": d}, {"$set": v}) for d, v in upd.items()])
+
+    def setting(self, key, default=None):
+        x = self.db.settings.find_one({"_id": key})
+        return x["value"] if x else default
+
+    def set_setting(self, key, value):
+        if value is None:
+            self.db.settings.delete_one({"_id": key})
+        else:
+            self.db.settings.replace_one({"_id": key}, {"_id": key, "value": value}, upsert=True)
 
     def load_history_rows(self, hist):
         """Used by the migration: hist is {month: {sku_id: units}}."""

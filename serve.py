@@ -6,6 +6,7 @@ Run live:               set MONGODB_URI and DASHBOARD_PASSWORD, and the host set
 """
 import http.server, socketserver, webbrowser, os, io, json, re, base64, secrets, hmac, urllib.parse, threading, datetime, time, sys, uuid, math
 import pandas as pd
+import sheets
 from storage import make_store, _clean_upload, COLS, ADS_COLS, ADS_NUM, INV_COLS, ACT_COLS, LISTING_COLS, PERF_COLS, PO_COLS, PO_NUM, GRN_COLS, GRN_NUM
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -554,6 +555,7 @@ PO_ALIASES = {"po_number": ["pono", "ponumber", "purchaseorderno", "purchaseorde
               "po_date": ["podate", "orderdate", "createdat", "createddate"],
               "expiry_date": ["poexpirydate", "expirydate", "expiry", "validtill", "povalidity"],
               "status": ["status", "postatus"],
+              "store_code": ["storecode", "tostorecode", "mhcode", "facilitycode", "warehousecode"],
               "location": ["dellocation", "deliverylocation", "location", "warehouse", "facility"],
               "vendor": ["vendorname", "vendor"],
               "sku_id": ["sku", "skuid", "productvariantid", "zeptoskuid", "itemid", "productid"],
@@ -582,9 +584,12 @@ def _when(series):
     return d
 
 
-def upload_po(raw):
+def upload_po(raw, source=""):
     """Zepto PO dump: one row per PO line with Qty, ASN Quantity and GRN Quantity. Each PO in the file replaces its
-    older copy, so uploading a newer dump moves statuses, ASN and GRN on. SKUs match by Zepto SKU ID (any case)."""
+    older copy, so uploading a newer dump moves statuses, ASN and GRN on. SKUs match by Zepto SKU ID (any case).
+    source="mail": lines read from Zepto's PO emails (tools/po_mail.py). They only add POs the dashboard does not have
+    from the vendor portal, and replace earlier emailed copies (a revised PO); a portal PO is never overwritten by email."""
+    mail = source == "mail"
     df = _map_columns(_read_any(raw), PO_ALIASES, ("po_number", "qty"), "PO")
     if "sku_id" not in df.columns and "product_name" not in df.columns:
         raise ValueError("The PO file needs a SKU (Zepto SKU ID) or SKU Desc column.")
@@ -602,6 +607,20 @@ def upload_po(raw):
         df[c] = df[c].fillna("").astype(str).str.strip() if c in df.columns else ""
     df["status"] = df["status"].str.upper().str.replace(r"\s+", "_", regex=True)
     df["ean"] = df["ean"].map(_sid) if "ean" in df.columns else ""
+    df["store_code"] = df["store_code"].map(_sid).str.upper() if "store_code" in df.columns else ""
+    df["source"] = "mail" if mail else "portal"
+    old = STORE.po()
+    skipped = []
+    if mail:   # never replace what the portal dump says about a PO
+        portal = set(old.loc[old["source"] != "mail", "po_number"])
+        skipped = sorted(set(df["po_number"]) & portal)
+        df = df[~df["po_number"].isin(portal)].copy()
+        if not len(df):
+            return dict(pos=0, lines=0, skus=0, first="", last="", statuses={}, unmatched_count=0, unmatched=[],
+                        skipped_portal=len(skipped), relinked=0)
+    else:      # the portal dump has no warehouse code: keep the one an emailed copy of the PO gave
+        codes = {p: c for p, c in zip(old["po_number"], old["store_code"]) if c}
+        df["store_code"] = [c or codes.get(p, "") for p, c in zip(df["po_number"], df["store_code"])]
     # Zepto SKU IDs are upper case in the PO dump and lower case in the sales file
     known = {k.lower(): k for k in set(STORE.facts().names.index) | set(STORE.master()["sku_id"])}
     ids = df["sku_id"].map(_sid) if "sku_id" in df.columns else pd.Series("", index=df.index)
@@ -612,7 +631,25 @@ def upload_po(raw):
     unmatched = sorted(set(df.loc[~hit, "product_name"]))
     dts = sorted(d for d in df["po_date"] if d)
     return dict(pos=len(pos), lines=len(df), skus=int(df["sku_id"].nunique()), first=dts[0] if dts else "", last=dts[-1] if dts else "",
-                statuses=df["status"].value_counts().to_dict(), unmatched_count=len(unmatched), unmatched=unmatched[:8])
+                statuses=df["status"].value_counts().to_dict(), unmatched_count=len(unmatched), unmatched=unmatched[:8],
+                skipped_portal=len(skipped), relinked=relink_receipts())
+
+
+def relink_receipts():
+    """GRN receipts that arrived before their PO kept their VIN PO as the PO number. Try to link them again now that more
+    POs are known. Returns how many receipts were linked."""
+    g = STORE.grn()
+    cand = g[(g["vin_po"] != "") & (g["po_number"] == g["vin_po"])].copy()
+    if not len(cand):
+        return 0
+    cand["po_number"] = ""
+    linked = {c: v for c, v in _link_receipts(cand).items() if v[1]}
+    if not linked:
+        return 0
+    cand = cand[cand["grn_code"].isin(set(linked))].copy()
+    cand["po_number"] = cand["grn_code"].map(lambda c: linked[c][0])
+    STORE.merge_grn(cand[GRN_COLS])
+    return len(linked)
 
 
 GRN_ALIASES = {"grn_code": ["grncode", "grnno", "grnnumber", "grnid"],
@@ -653,6 +690,18 @@ def _sku_by_name():
     return lambda n: (next(iter(pairs[_pkey(n)])) if len(pairs.get(_pkey(n), ())) == 1 else fallback(n))
 
 
+def _store_key(code):
+    """Zepto warehouse code without its type letter: GUR003M -> GUR003, NAG004S -> NAG004."""
+    m = re.match(r"^([A-Z]+\d+)[A-Z]?$", str(code or "").strip().upper())
+    return m.group(1) if m else ""
+
+
+def _vin_store(vin):
+    """The warehouse a GRN receipt's VIN PO belongs to: GUR003P2FC5 -> GUR003."""
+    m = re.match(r"^([A-Z]+\d+)P[A-Z0-9]+$", str(vin or "").strip().upper())
+    return m.group(1) if m else ""
+
+
 def _link_receipts(df):
     """GRN receipt PDFs name Zepto's warehouse PO code (VIN PO), not the PO number in the PO dump. Give each receipt its
     PO number: from a GRN report that already linked that VIN PO, else the PO at the same location whose lines match the
@@ -661,14 +710,17 @@ def _link_receipts(df):
     its VIN PO. Receipt lines without a SKU ID take the SKU of the matched PO line with the same name. Changes df in place."""
     grn, po = STORE.grn(), STORE.po()
     vin = {v: p for v, p in zip(grn["vin_po"], grn["po_number"]) if v and p and v != p}
+    has_grn = set(grn["po_number"]) - set(grn["vin_po"])          # POs that already have a receipt linked
     po = po[~po["status"].str.upper().str.contains("CANCEL")]
     norm = lambda s: re.sub(r"\s+", " ", str(s)).strip().lower()
-    by_loc, by_po = {}, {}
+    by_loc, by_code, by_po = {}, {}, {}
     for r in po.itertuples():
         d = by_po.setdefault(r.po_number, {"skus": {}, "names": {}, "open": not re.search(r"COMPLETE|GRN_DONE|CLOSED", r.status.upper()), "date": r.po_date})
         d["skus"][r.sku_id] = (float(r.qty), float(r.asn_qty))
         d["names"].setdefault(_pkey(r.product_name), []).append((r.sku_id, float(r.qty), float(r.asn_qty)))
         by_loc.setdefault(norm(r.location), set()).add(r.po_number)
+        if _store_key(r.store_code):
+            by_code.setdefault(_store_key(r.store_code), set()).add(r.po_number)
 
     def line_hit(d, sku, key, q):
         """the SKU of the PO line this receipt line matches, or None"""
@@ -695,7 +747,8 @@ def _link_receipts(df):
             pn, how = vin[v], "VIN PO"
         else:
             ranked = []
-            for pn in by_loc.get(norm(g["location"].iloc[0]), ()):
+            # same warehouse: by name, or by the store code the VIN PO starts with (names differ between PO and receipt)
+            for pn in by_loc.get(norm(g["location"].iloc[0]), set()) | by_code.get(_vin_store(v), set()):
                 d = by_po[pn]
                 hits = sum(1 for _, s, k, q in lines if line_hit(d, s, k, q))
                 ranked.append((-hits, days_before(g["po_date"].iloc[0], d["date"]), not d["open"], pn))
@@ -703,6 +756,14 @@ def _link_receipts(df):
             need = max(1, -(-len(lines) * 4 // 5))   # at least 80% of the receipt's lines must match
             ok = ranked and -ranked[0][0] >= need and (len(ranked) == 1 or ranked[0][:3] != ranked[1][:3])
             pn, how = (ranked[0][3], "SKU match") if ok else (v, "")
+            if not ok and _vin_store(v):
+                # A short shipment: the receipt expects the ASN quantity, which an emailed PO does not have. Accept the one
+                # open PO at that warehouse, raised on or before the receipt's PO date, holding 80% of the receipt's SKUs.
+                rd = g["po_date"].iloc[0]
+                fit = [p for p in by_code.get(_vin_store(v), set()) if by_po[p]["open"] and p not in has_grn and (not rd or not by_po[p]["date"] or by_po[p]["date"] <= rd)
+                       and sum(1 for _, s, k, q in lines if (s and s in by_po[p]["skus"]) or k in by_po[p]["names"]) >= need]
+                if len(fit) == 1:
+                    pn, how = fit[0], "warehouse and SKUs"
         linked[code] = (pn, how)
         if how and pn in by_po:      # lines with no SKU ID (a name shared by several SKU IDs) take the matched PO line's SKU
             for i, s, k, q in lines:
@@ -826,9 +887,10 @@ def growth_payload():
     num = lambda x: float(x) if _metric(x) else None
     # latest Product Performance snapshot: sku_id -> [availability %, view to order, WoW %, MoM %, contribution %, GMV, qty]
     perf = {r.sku_id: [num(getattr(r, c)) for c in PERF_METRICS] for r in pf[pf["date"] == pdates[-1]].itertuples()} if pdates else {}
-    # PO lines: [PO no., PO date, expiry, status, location, sku_id, SKU desc, qty, ASN qty, GRN qty, landing cost]
+    # PO lines: [PO no., PO date, expiry, status, location, sku_id, SKU desc, qty, ASN qty, GRN qty, landing cost, vendor,
+    #            store code, source ("mail" = from Zepto's PO email, else the portal dump)]
     po = [[r.po_number, r.po_date, r.expiry_date, r.status, r.location, r.sku_id, r.product_name, float(r.qty), float(r.asn_qty),
-           float(r.grn_qty), float(r.landing_cost), r.vendor] for r in STORE.po().itertuples()]
+           float(r.grn_qty), float(r.landing_cost), r.vendor, r.store_code, r.source] for r in STORE.po().itertuples()]
     # GRN lines: [GRN code, GRN date, PO no., PO date, expiry, location, sku_id, product name, PO qty, ASN qty, GRN qty, cost price]
     grn = [[r.grn_code, r.grn_date, r.po_number, r.po_date, r.expiry_date, r.location, r.sku_id, r.product_name, float(r.po_qty),
             float(r.asn_qty), float(r.grn_qty), float(r.cost_price), r.vendor] for r in STORE.grn().itertuples()]
@@ -888,9 +950,31 @@ def merge_upload(raw: bytes, name=""):
     df = pd.read_csv(io.BytesIO(raw))
     dates = STORE.merge_upload(df)
     try:
-        return dict(dates=dates, **_check_upload(df, name))
+        out = dict(dates=dates, **_check_upload(df, name))
     except Exception as e:                       # the data is saved; only the check failed
-        return dict(dates=dates, check_error=str(e))
+        out = dict(dates=dates, check_error=str(e))
+    out["sheet"] = sheet_backup(df, name)
+    return out
+
+
+def sheet_conf():
+    """Where the Google Sheet backup goes: {"url", "token"} of the sheet's web app, or None when it is not set up.
+    Set with tools/sheet_backup.py (kept in storage), or with SHEET_BACKUP_URL and SHEET_BACKUP_TOKEN."""
+    url, token = os.environ.get("SHEET_BACKUP_URL", "").strip(), os.environ.get("SHEET_BACKUP_TOKEN", "").strip()
+    if not (url and token):
+        c = STORE.setting("sheet_backup") or {}
+        url, token = str(c.get("url", "")).strip(), str(c.get("token", "")).strip()
+    return dict(url=url, token=token) if url and token else None
+
+
+def sheet_backup(df, name):
+    """Copy an upload's rows to the backup Google Sheet. The upload is already saved, so a failure here is only reported:
+    None when no sheet is set up, {"tabs": [...]} when backed up, {"error": why} when it could not be."""
+    try:
+        conf = sheet_conf()
+        return sheets.backup_upload(conf, df, name) if conf else None
+    except Exception as e:
+        return dict(error=str(e)[:300])
 
 
 def _check_upload(df, name):
@@ -988,6 +1072,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self._send(200, fh.read(), "text/html; charset=utf-8")
             if route == "/api/data":
                 return self._json(payload())
+            if route == "/api/po/capabilities":     # tools/po_mail.py checks this before sending POs read from email
+                return self._json({"mail_po": True})
             if route == "/api/growth":
                 return self._json(growth_payload())
             if route == "/api/skucity":
@@ -1036,7 +1122,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if route == "/api/listing/upload":
                 return self._json({"ok": True, **upload_listing(raw)})
             if route == "/api/po/upload":
-                return self._json({"ok": True, **upload_po(raw)})
+                src = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("source", [""])[0]
+                return self._json({"ok": True, **upload_po(raw, src)})
             if route == "/api/grn/upload":
                 return self._json({"ok": True, **upload_grn(raw)})
             if route == "/api/actions":

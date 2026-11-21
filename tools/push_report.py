@@ -38,9 +38,10 @@ def uploaded():
     return set(open(SEEN, encoding="utf-8").read().split()) if os.path.exists(SEEN) else set()
 
 
-def upload(url, pw, body, kind, tries=4):
+def upload(url, pw, body, kind, tries=4, query=""):
+    """query: extra URL parameters, e.g. "source=mail" for PO lines read from Zepto's PO emails."""
     auth = base64.b64encode(f"report-bot:{pw}".encode()).decode()
-    req = urllib.request.Request(url + ROUTES[kind], data=body, method="POST",
+    req = urllib.request.Request(url + ROUTES[kind] + (f"?{query}" if query else ""), data=body, method="POST",
                                  headers={"Authorization": "Basic " + auth, "Content-Type": "application/octet-stream"})
     err = ""
     for i in range(tries):

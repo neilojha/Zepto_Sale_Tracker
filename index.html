@@ -285,9 +285,23 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
       <label>TAT for open POs <input type="number" id="poTat" min="1" max="60" step="1" style="width:64px" class="mapin num" aria-label="TAT in days"> days from PO date</label></div>
     <div class="note" id="poMsg" role="status" style="margin-top:8px"></div></section>
   <div class="tool" style="margin-top:12px"><span>PO date</span><input type="date" id="poFrom" aria-label="PO date from"><span>to</span><input type="date" id="poTo" aria-label="PO date to">
-    <select id="poLoc" aria-label="Delivery location"></select><input type="search" id="poQ" placeholder="Search SKU or PO number" aria-label="Search SKU or PO number"></div>
+    <select id="poLoc" aria-label="Delivery location"></select><input type="search" id="poQ" placeholder="Search SKU or PO number" aria-label="Search SKU or PO number">
+    <select id="poVert" aria-label="Plants or non-plants"><option value="">Plants and non-plants</option><option value="plant">Plants only</option><option value="nonplant">Non-plants only</option></select></div>
   <div class="kpis" id="poKpis"></div>
+  <div class="note" id="poSync" style="margin-top:8px"></div>
   <div class="grid">
+    <section class="wide" id="poViewSec"><h2>Open a PO</h2>
+      <div class="tool" style="margin:6px 0 4px"><input type="search" id="poOpenQ" list="poList" placeholder="Type or paste a PO number, e.g. P6285750" aria-label="PO number to open" style="min-width:260px" autocomplete="off"><datalist id="poList"></datalist>
+        <button class="btn" id="poOpenGo" type="button">Open PO</button><button class="btn" id="poOpenLink" type="button" hidden>Copy link to this PO</button><button class="btn" id="poOpenClose" type="button" hidden>Close</button></div>
+      <div id="poView"><div class="note">Pick any PO to see its fill rate, plants and non-plants separately, and every line with what was ordered, shipped and received. PO numbers in the breakdown below open here too.</div></div></section>
+    <section class="wide"><h2>Fill rate breakdown: plants and non-plants</h2>
+      <div class="tool" style="margin:6px 0 4px"><label>Level <select id="fbLevel" aria-label="Breakdown level"><option value="po">PO</option><option value="loc">Warehouse</option><option value="sku">SKU</option></select></label>
+        <select id="fbBasis" aria-label="Which POs count"><option value="closed">Closed POs only (received or expired)</option><option value="all">All POs, open ones too</option></select>
+        <input type="search" id="fbQ" placeholder="Filter rows" aria-label="Filter rows">
+        <select id="fbSort" aria-label="Sort"><option value="fr">Lowest fill rate first</option><option value="short">Biggest shortfall first</option><option value="q">Most ordered first</option><option value="date">Newest PO first</option><option value="name">A to Z</option></select>
+        <button class="btn" id="fbDl" type="button">Download (CSV)</button></div>
+      <div class="note" id="fbNote"></div>
+      <div class="tscroll" id="fbTable" style="margin-top:8px"></div></section>
     <section class="wide"><h2>PO summary</h2>
       <div class="tool" style="margin:6px 0 4px"><label>Group by <select id="psGroup" aria-label="Group by"><option value="po">PO number</option><option value="loc">Location</option><option value="sku">SKU</option><option value="date">PO date</option><option value="week">PO week</option><option value="vendor">Supplier</option><option value="status">PO status</option></select></label>
         <select id="psLoc" aria-label="Location"></select>
@@ -1661,8 +1675,99 @@ const PO_LBL={PENDING_ACKNOWLEDGEMENT:"Awaiting acknowledgement",ASN_CREATED:"AS
 const PO_CLS={PENDING_ACKNOWLEDGEMENT:"slip",ASN_CREATED:"neww",PENDING_GRN:"neww",GRN_DONE:"rise",COMPLETED:"rise",CANCELLED:"flat",EXPIRED:"slip"};
 const poLbl=s=>PO_LBL[s]||s.toLowerCase().replace(/_/g," ").replace(/^./,c=>c.toUpperCase());
 const poChip=s=>`<span class="chip ${PO_CLS[s]||"flat"}">${esc(poLbl(s))}</span>`;
-let PO={from:"",to:"",loc:"",q:"",stat:"",tat:7};
-try{const t=+localStorage.getItem("zpotat");if(t>0)PO.tat=t}catch(e){}
+let PO={from:"",to:"",loc:"",q:"",stat:"",tat:7,vert:""};
+try{const t=+localStorage.getItem("zpotat");if(t>0)PO.tat=t;const v=localStorage.getItem("zpovert");if(v==="plant"||v==="nonplant")PO.vert=v}catch(e){}
+// Plant or non-plant for a PO line: the SKU's category on the Mapping tab ("Plant..." is plants), else its description
+// (a live plant, not a pot, food or tool) for SKUs not mapped yet.
+const PO_NONPLANT=/\b(food|fertili[sz]er|nutrient|manure|compost|spray|tonic|pesticide|seeds?|soil|potting mix|cocopeat|planter|stand|tool|kit)\b/i;
+function poVert(l,by){
+  const c=by[l.sku]?.cat;
+  if(c&&c!=="Unmapped")return isPlant(c)?"plant":"nonplant";
+  return /\b(plant|bamboo|palm|lily|succulent|bonsai|cactus)\b/i.test(l.desc)&&!PO_NONPLANT.test(l.desc)?"plant":"nonplant";
+}
+const VERT_LBL={plant:"Plant",nonplant:"Non-plant"};
+// fill rate of a set of lines: delivered ÷ ordered; null when nothing was ordered
+const frOf=(q,g)=>q?g/q*100:null;
+function poAgg(lines,by){
+  const o={q:0,g:0,asn:0,v:0,gv:0,pos:new Set(),n:0,full:0,plant:{q:0,g:0,n:0},nonplant:{q:0,g:0,n:0}};
+  lines.forEach(l=>{o.q+=l.q;o.g+=l.grn;o.asn+=l.asn;o.v+=l.q*l.lc;o.gv+=l.grn*l.lc;o.pos.add(l.no);o.n++;if(l.grn>=l.q)o.full++;
+    const s=o[poVert(l,by)];s.q+=l.q;s.g+=l.grn;s.n++});
+  return o;
+}
+// "Open a PO": the PO shown, remembered in the address (#po=P123) so a PO can be shared as a link
+let PV=(location.hash.match(/^#po=([\w-]+)/)||[])[1]||"";
+let FB={level:"po",basis:"closed",q:"",sort:"fr"};
+try{const p=JSON.parse(localStorage.getItem("zfb"));if(p)FB={...FB,...p}}catch(e){}
+["level","basis","q","sort"].forEach(k=>{if(typeof FB[k]!=="string")FB[k]={level:"po",basis:"closed",q:"",sort:"fr"}[k]});
+const fbSave=()=>{try{localStorage.setItem("zfb",JSON.stringify(FB))}catch(e){}};
+const FB_EXP=new Set();
+function openPo(no){PV=no;try{history.replaceState(null,"","#po="+encodeURIComponent(no))}catch(e){}if(TAB!=="po")show("po");else drawPo();
+  setTimeout(()=>$("poViewSec").scrollIntoView({behavior:"smooth",block:"start"}),0)}
+function drawFb(L0,by){
+  $("fbLevel").value=FB.level;$("fbBasis").value=FB.basis;$("fbQ").value=FB.q;$("fbSort").value=FB.sort;
+  const use=L0.filter(l=>FB.basis==="all"?(l.cls==="open"||l.cls==="closed"):l.cls==="closed");
+  const nm=l=>by[l.sku]?.name||l.desc,lv=FB.level;
+  const key={po:l=>l.no,loc:l=>l.loc,sku:l=>l.sku}[lv]||(l=>l.no);
+  const G={};
+  use.forEach(l=>{const k=key(l),o=G[k]??={key:k,lines:[],label:lv==="sku"?nm(l):k,dt:"",loc:new Set(),st:new Set()};o.lines.push(l);o.loc.add(l.loc);o.st.add(l.st);if(l.dt&&l.dt>o.dt)o.dt=l.dt});
+  const fq=FB.q.trim().toLowerCase();
+  let rows=Object.values(G).map(o=>{const a=poAgg(o.lines,by);return{...o,a,fr:frOf(a.q,a.g),short:a.q-a.g,vert:lv==="sku"?VERT_LBL[poVert(o.lines[0],by)]:""}})
+    .filter(r=>!fq||String(r.label).toLowerCase().includes(fq)||[...r.loc].some(x=>x.toLowerCase().includes(fq))||r.key.toLowerCase().includes(fq));
+  const srt={fr:(a,b)=>(a.fr??101)-(b.fr??101)||b.short-a.short,short:(a,b)=>b.short-a.short,q:(a,b)=>b.a.q-a.a.q,date:(a,b)=>b.dt.localeCompare(a.dt),name:(a,b)=>String(a.label).localeCompare(String(b.label))}[FB.sort]||(()=>0);
+  rows.sort(srt);
+  const T=poAgg(rows.flatMap(r=>r.lines),by),shown=rows.slice(0,500);
+  const cell=s=>`<td>${num(s.q)}</td><td>${num(s.g)}</td><td>${frHtml(frOf(s.q,s.g))}</td>`;
+  const what={po:"POs",loc:"warehouses",sku:"SKUs"}[lv];
+  $("fbNote").textContent=`${rows.length} ${what}${rows.length>shown.length?` (first ${shown.length} shown; the CSV has all)`:""} from ${num(T.pos.size)} POs. Fill rate is delivered (GRN) ÷ ordered, plants and non-plants worked out separately and together. ${FB.basis==="closed"?"Only closed POs count (GRN done, completed or expired), so a PO still on its way does not pull the rate down.":"Open POs are included, so they show low until Zepto receives them."} Cancelled POs are left out. The date, warehouse and search filters above apply; the plants/non-plants filter does not, because both are shown. ${lv==="po"?"Click a PO number to open it.":"Click a row to see its POs."}`;
+  const head=`<tr><th class="l" rowspan="2">${{po:"PO",loc:"Warehouse",sku:"SKU"}[lv]}</th>${lv==="po"?'<th class="l" rowspan="2">PO date</th><th class="l" rowspan="2">Warehouse</th><th class="l" rowspan="2">Status</th>':lv==="sku"?'<th class="l" rowspan="2">Type</th><th rowspan="2">POs</th>':'<th rowspan="2">POs</th>'}<th colspan="3">Plants</th><th colspan="3">Non-plants</th><th colspan="5">All</th></tr>
+    <tr><th>Ordered</th><th>Delivered</th><th>Fill rate</th><th>Ordered</th><th>Delivered</th><th>Fill rate</th><th>Ordered</th><th>Delivered</th><th>Fill rate</th><th>Value fill rate</th><th>Lines in full</th></tr>`;
+  const ncol=lv==="po"?17:15;
+  const sub=r=>{const P={};r.lines.forEach(l=>(P[l.no]??=[]).push(l));
+    const ps=Object.entries(P).map(([no,ls])=>({no,ls,a:poAgg(ls,by),dt:ls[0].dt,loc:ls[0].loc,st:ls[0].st})).sort((x,y)=>(frOf(x.a.q,x.a.g)??101)-(frOf(y.a.q,y.a.g)??101));
+    return`<table class="sub"><thead><tr><th class="l">PO</th><th class="l">PO date</th>${lv==="sku"?'<th class="l">Warehouse</th>':""}<th class="l">Status</th><th>Ordered</th><th>Delivered</th><th>Fill rate</th></tr></thead><tbody>${ps.slice(0,200).map(p=>`<tr><td class="l"><button type="button" class="linkbtn" data-po="${esc(p.no)}">${esc(p.no)}</button></td><td class="l">${fd(p.dt)}</td>${lv==="sku"?`<td class="l">${esc(p.loc)}</td>`:""}<td class="l">${poChip(p.st)}</td><td>${num(p.a.q)}</td><td>${num(p.a.g)}</td><td>${frHtml(frOf(p.a.q,p.a.g))}</td></tr>`).join("")}</tbody></table>${ps.length>200?`<div class="note">First 200 of ${ps.length} POs.</div>`:""}`};
+  const body=shown.map(r=>{const a=r.a,lab=lv==="po"?`<button type="button" class="linkbtn" data-po="${esc(r.key)}" title="Open this PO">${esc(r.key)}</button>`:`<button type="button" class="linkbtn" data-fb="${esc(r.key)}" aria-expanded="${FB_EXP.has(r.key)}">${FB_EXP.has(r.key)?"▾":"▸"} ${esc(r.label)}</button>`;
+    const mid=lv==="po"?`<td class="l">${fd(r.dt)}</td><td class="l">${esc([...r.loc][0]||"")}</td><td class="l">${poChip([...r.st][0])}</td>`:lv==="sku"?`<td class="l">${r.vert}</td><td>${a.pos.size}</td>`:`<td>${a.pos.size}</td>`;
+    return`<tr><td class="${lv==="sku"?"n":"l"}">${lab}</td>${mid}${cell(a.plant)}${cell(a.nonplant)}${cell(a)}<td>${frHtml(a.v?a.gv/a.v*100:null)}</td><td>${a.n?Math.round(a.full/a.n*100)+"%":"n/a"}</td></tr>${lv!=="po"&&FB_EXP.has(r.key)?`<tr class="subrow"><td colspan="${ncol}">${sub(r)}</td></tr>`:""}`}).join("");
+  $("fbTable").innerHTML=rows.length?`<table><thead>${head}</thead><tbody>${body}</tbody><tfoot><tr class="tot"><td class="n">Total</td>${lv==="po"?"<td></td><td></td><td></td>":lv==="sku"?`<td></td><td>${T.pos.size}</td>`:`<td>${T.pos.size}</td>`}${cell(T.plant)}${cell(T.nonplant)}${cell(T)}<td>${frHtml(T.v?T.gv/T.v*100:null)}</td><td>${T.n?Math.round(T.full/T.n*100)+"%":"n/a"}</td></tr></tfoot></table>`
+    :`<div class="note">${FB.basis==="closed"?"No closed POs in this selection yet. Choose “All POs, open ones too” to see open ones.":"No POs in this selection."}</div>`;
+  $("fbTable").querySelectorAll("button[data-po]").forEach(b=>b.onclick=()=>openPo(b.dataset.po));
+  $("fbTable").querySelectorAll("button[data-fb]").forEach(b=>b.onclick=()=>{const k=b.dataset.fb;FB_EXP.has(k)?FB_EXP.delete(k):FB_EXP.add(k);drawPo()});
+  const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`,f1=x=>x==null?"":x.toFixed(1);
+  window.__fbCsv=()=>"﻿"+[[{po:"PO",loc:"Warehouse",sku:"SKU"}[lv],lv==="po"?"PO date":"POs",lv==="po"?"Warehouse":"Type",lv==="po"?"Status":"","Plants ordered","Plants delivered","Plants fill rate %","Non-plants ordered","Non-plants delivered","Non-plants fill rate %","Ordered","Delivered","Fill rate %","Value fill rate %","Lines in full %"].join(","),
+    ...rows.map(r=>{const a=r.a;return[qq(r.label),lv==="po"?r.dt:a.pos.size,qq(lv==="po"?[...r.loc][0]:r.vert),qq(lv==="po"?poLbl([...r.st][0]):""),a.plant.q,a.plant.g,f1(frOf(a.plant.q,a.plant.g)),a.nonplant.q,a.nonplant.g,f1(frOf(a.nonplant.q,a.nonplant.g)),a.q,a.g,f1(frOf(a.q,a.g)),f1(a.v?a.gv/a.v*100:null),a.n?Math.round(a.full/a.n*100):""].join(",")})].join("\n");
+}
+function drawPoView(all,by){
+  const nos=[...new Set(all.map(l=>l.no))].sort().reverse(),dl=$("poList");
+  if(dl.dataset.sig!==String(nos.length)+nos[0]){dl.dataset.sig=String(nos.length)+nos[0];dl.innerHTML=nos.slice(0,3000).map(n=>`<option value="${esc(n)}">`).join("")}
+  $("poOpenLink").hidden=$("poOpenClose").hidden=!PV;
+  if(!PV){return}
+  $("poOpenQ").value=PV;
+  const ls=all.filter(l=>l.no.toUpperCase()===PV.toUpperCase());
+  if(!ls.length){$("poView").innerHTML=`<div class="note">No PO ${esc(PV)} on the dashboard yet. POs arrive from Zepto's PO emails and from portal PO downloads; check the number, or wait for the next sync.</div>`;return}
+  const nm=l=>by[l.sku]?.name||l.desc,h=ls[0],a=poAgg(ls,by),fr=frOf(a.q,a.g);
+  const grns={};(GROW.grn||[]).forEach(([code,gd,no])=>{if(no.toUpperCase()===h.no.toUpperCase())grns[code]=gd});
+  const gl=Object.entries(grns).sort((x,y)=>x[1].localeCompare(y[1]));
+  const pend=ls.reduce((s,l)=>s+(l.cls==="open"?Math.max(0,l.q-l.grn):0),0),cls=h.cls;
+  const col=x=>x==null?"":x>=95?"var(--good)":x<80?"var(--bad)":"";
+  const fp=frOf(a.plant.q,a.plant.g),fn=frOf(a.nonplant.q,a.nonplant.g);
+  const rows=[...ls].sort((x,y)=>poVert(x,by).localeCompare(poVert(y,by))||(frOf(x.q,x.grn)??101)-(frOf(y.q,y.grn)??101)||nm(x).localeCompare(nm(y)));
+  $("poView").innerHTML=`<div class="note" style="margin:4px 0 10px"><b style="color:var(--fg)">${esc(h.no)}</b> · ${poChip(h.st)} · raised ${h.dt?fd(h.dt):"n/a"}${h.ex?` · expires ${fd(h.ex)}`:""} · ${esc(h.loc)}${h.sc?` (${esc(h.sc)})`:""}${h.vendor?` · ${esc(h.vendor)}`:""} · ${h.orig==="mail"?"from Zepto's PO email":"from the vendor portal's PO download"}<br>
+    ${gl.length?`GRN: ${gl.map(([c,d])=>`${esc(c)} on ${fd(d)}`).join(", ")}`:cls==="open"?`No GRN yet. ${h.left!=null?leftHtml(h.left)+` on the ${PO.tat}-day TAT.`:""}`:"No GRN received for this PO."}</div>
+    <div class="kpis" style="margin-top:0">${kpi("Fill rate",fr==null?"n/a":fr.toFixed(1)+"%",`${num(a.g)} delivered of ${num(a.q)} ordered${cls==="open"?" · PO still open":""}`,col(fr))}
+      ${kpi("Plants",fp==null?"none on this PO":fp.toFixed(1)+"%",a.plant.n?`${num(a.plant.g)} of ${num(a.plant.q)} on ${a.plant.n} line${a.plant.n>1?"s":""}`:"",col(fp))}
+      ${kpi("Non-plants",fn==null?"none on this PO":fn.toFixed(1)+"%",a.nonplant.n?`${num(a.nonplant.g)} of ${num(a.nonplant.q)} on ${a.nonplant.n} line${a.nonplant.n>1?"s":""}`:"",col(fn))}
+      ${kpi("Value fill rate",a.v?(a.gv/a.v*100).toFixed(1)+"%":"n/a",`${inr(a.gv)} of ${inr(a.v)} at landing cost`)}
+      ${kpi("Lines in full",a.n?Math.round(a.full/a.n*100)+"%":"n/a",`${a.full} of ${a.n} lines`)}
+      ${kpi("Short",num(a.q-a.g),`units · ${inr(a.v-a.gv)}${pend?` · ${num(pend)} still pending`:""}`,a.q-a.g>0&&cls!=="open"?"var(--bad)":"")}</div>
+    <div class="tscroll" style="margin-top:12px"><table><thead><tr><th class="l">SKU</th><th class="l">Type</th><th>Ordered</th><th>Shipped (ASN)</th><th>Delivered (GRN)</th><th>Short</th><th>Fill rate</th><th>Landing cost</th><th>Short value</th></tr></thead><tbody>${rows.map(l=>`<tr><td class="n">${esc(nm(l))}</td><td class="l">${VERT_LBL[poVert(l,by)]}</td><td>${num(l.q)}</td><td>${num(l.asn)}</td><td>${num(l.grn)}</td><td>${num(Math.max(0,l.q-l.grn))}</td><td>${frHtml(frOf(l.q,l.grn))}</td><td>${inr(l.lc)}</td><td>${inr(Math.max(0,l.q-l.grn)*l.lc)}</td></tr>`).join("")}</tbody>
+    <tfoot><tr class="tot"><td class="n">Total, ${a.n} lines</td><td></td><td>${num(a.q)}</td><td>${num(a.asn)}</td><td>${num(a.g)}</td><td>${num(Math.max(0,a.q-a.g))}</td><td>${frHtml(fr)}</td><td></td><td>${inr(Math.max(0,a.v-a.gv))}</td></tr></tfoot></table></div>`;
+}
+// when the PO and GRN data last changed, so a stalled 20-minute sync is easy to spot
+function poSyncNote(all){
+  const lastPo=all.map(l=>l.dt).filter(Boolean).sort().pop(),lastG=(GROW.grn||[]).map(x=>x[1]).filter(Boolean).sort().pop();
+  const fromMail=new Set(all.filter(l=>l.orig==="mail").map(l=>l.no)).size,fromPortal=new Set(all.filter(l=>l.orig!=="mail"&&l.src!=="grn").map(l=>l.no)).size;
+  $("poSync").textContent=all.length?`Latest PO: ${lastPo?fd(lastPo):"n/a"} · latest GRN: ${lastG?fd(lastG):"n/a"} · ${fromPortal} POs from portal downloads, ${fromMail} from Zepto's PO emails (the portal download wins when both have a PO). zepto_sync.bat updates these every 20 minutes.`:"";
+}
 const poToday=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const dayN=d=>Math.round((Date.parse(d)-Date.parse(poToday()))/864e5);  // days from today, negative = in the past
 const leftHtml=x=>x==null?"n/a":x<0?`<span class="neg">${-x} day${x<-1?"s":""} late</span>`:x===0?'<span class="neg">due today</span>':`${x} day${x>1?"s":""} left`;
@@ -1683,13 +1788,13 @@ function poLines(){
     return{no,dt,ex,st:expired?"EXPIRED":st,loc,sku,desc,q,asn,grn,lc,gd,src,vendor:vendor||"",cls,age:dt?-dayN(dt):null,due,left:due?dayN(due):null,
       toShip:cls==="open"?Math.max(0,q-asn):0,transit:cls==="open"?Math.max(0,asn-grn):0};
   };
-  const out=(GROW.po||[]).map(([no,dt,ex,st,loc,sku,desc,q,asn,grn,lc,vendor])=>{
+  const out=(GROW.po||[]).map(([no,dt,ex,st,loc,sku,desc,q,asn,grn,lc,vendor,sc,orig])=>{
     const k=no+"|"+sku,g=G[k];seen.add(k);
     if(gPO.has(no)&&!/CANCEL/.test(st)){
       if(!/COMPLETE|GRN_DONE|CLOSED/.test(st))st="GRN_DONE";       // the GRN report shows it was received
       if(g){grn=g.grn;asn=Math.max(asn,g.asn)}
     }
-    return mk1(no,dt,ex,st,loc,sku,desc,q,asn,grn,lc,g?g.gd:"",g?"po+grn":"po",vendor||gVend[no]||"");
+    return Object.assign(mk1(no,dt,ex,st,loc,sku,desc,q,asn,grn,lc,g?g.gd:"",g?"po+grn":"po",vendor||gVend[no]||""),{sc:sc||"",orig:orig||""});
   });
   const inDump=new Set((GROW.po||[]).map(x=>x[0]));
   Object.entries(G).forEach(([k,g])=>{if(!seen.has(k)&&!inDump.has(g.no))out.push(mk1(g.no,g.pd,g.ex,"GRN_DONE",g.loc,g.sku,g.desc,g.pq,g.asn,g.grn,g.cost,g.gd,"grn",g.vendor||gVend[g.no]||""))});
@@ -1774,14 +1879,17 @@ function drawPo(){
   const all=poLines(),empty='<div class="note">No PO data yet. Upload a PO dump above.</div>';
   drawPs(all,by);
   drawIo(all,by);
-  if(!all.length){$("poKpis").innerHTML="";["poNeed","poOpen","poSku","poLocT"].forEach(i=>$(i).innerHTML=empty);["poNeedNote","poOpenNote","poWeekNote","poSkuNote"].forEach(i=>$(i).textContent="");mk("poWeekC",{type:"bar",data:{labels:[],datasets:[]}});return}
+  if(!all.length){$("poKpis").innerHTML="";["poNeed","poOpen","poSku","poLocT","fbTable"].forEach(i=>$(i).innerHTML=empty);["poNeedNote","poOpenNote","poWeekNote","poSkuNote"].forEach(i=>$(i).textContent="");mk("poWeekC",{type:"bar",data:{labels:[],datasets:[]}});return}
   const dts=all.map(l=>l.dt).filter(Boolean).sort();
   ["poFrom","poTo"].forEach(id=>{$(id).min=dts[0];$(id).max=dts[dts.length-1]});$("poFrom").value=PO.from;$("poTo").value=PO.to;
   const locs=[...new Set(all.map(l=>l.loc))].sort(),ls=$("poLoc");
   if(ls.dataset.sig!==locs.join("|")){ls.dataset.sig=locs.join("|");ls.innerHTML=`<option value="">All locations (${locs.length})</option>`+locs.map(l=>`<option value="${esc(l)}">${esc(l)}</option>`).join("")}
   ls.value=PO.loc;$("poQ").value=PO.q;
   const nm=l=>by[l.sku]?.name||l.desc,q=PO.q.trim().toLowerCase();
-  const L=all.filter(l=>(!PO.from||l.dt>=PO.from)&&(!PO.to||l.dt<=PO.to)&&(!PO.loc||l.loc===PO.loc)&&(!q||l.no.toLowerCase().includes(q)||nm(l).toLowerCase().includes(q)));
+  $("poVert").value=PO.vert;
+  const L0=all.filter(l=>(!PO.from||l.dt>=PO.from)&&(!PO.to||l.dt<=PO.to)&&(!PO.loc||l.loc===PO.loc)&&(!q||l.no.toLowerCase().includes(q)||nm(l).toLowerCase().includes(q)));
+  const L=PO.vert?L0.filter(l=>poVert(l,by)===PO.vert):L0;
+  drawFb(L0,by);drawPoView(all,by);poSyncNote(all);
   const S=(a,f)=>a.reduce((x,l)=>x+f(l),0),nPO=a=>new Set(a.map(l=>l.no)).size;
   const closed=L.filter(l=>l.cls==="closed"),open=L.filter(l=>l.cls==="open"),canc=L.filter(l=>l.cls==="cancelled");
   const cq=S(closed,l=>l.q),cg=S(closed,l=>l.grn),fr=cq?cg/cq*100:null,cv=S(closed,l=>l.q*l.lc),cgv=S(closed,l=>l.grn*l.lc);
@@ -2119,6 +2227,10 @@ async function upload(files){
       if(j.check_error)notes.push(`<b style="color:var(--bad)">${esc(f.name)} was saved, but the check against the file could not run: ${esc(j.check_error)}</b>`);
       else if(j.days)notes.push(`<span style="color:var(--good)">Checked: the stored totals match the file on all ${j.days} day${j.days>1?"s":""} (${num(j.file_units)} units, ${inr(j.file_gmv)}).</span>`);
       if(j.hidden&&j.hidden.units>0)notes.push(`<b style="color:var(--bad)">${num(j.hidden.units)} units (${inr(j.hidden.gmv)}) on these days belong to SKUs you deleted (${j.hidden.skus.slice(0,3).map(esc).join(", ")}${j.hidden.skus.length>3?"...":""}), so the dashboard leaves them out and will show less than Zepto. Restore them on the Mapping tab to match.</b>`);
+      if(j.sheet){   // the same rows also go to the backup Google Sheet, when one is set up
+        const tabs=j.sheet.tabs||[],all=tabs.find(t=>t.tab==="All sales"),months=tabs.filter(t=>t.tab!=="All sales").map(t=>esc(t.tab));
+        notes.push(j.sheet.error?`<b style="color:var(--bad)">${esc(f.name)} is saved on the dashboard, but the Google Sheet backup failed: ${esc(j.sheet.error)} Upload the file again to retry the backup.</b>`
+          :`<span style="color:var(--good)">Backed up to the Google Sheet: ${num(all?all.written:0)} rows with sales, in ${months.concat("All sales").join(", ")}.</span>`)}
       if(j.provisional&&j.provisional.length)notes.push(`${j.provisional.length} day${j.provisional.length>1?"s":""} (${j.provisional.slice(0,4).map(fd).join(", ")}${j.provisional.length>4?"...":""}) came from an export taken less than ${j.settle_days} days after the sale, and Zepto may still correct them: upload a newer export covering them in a few days.`);
     }catch(e){msg.className="upmsg err";msg.textContent=f.name+": "+e.message;return}
   }
@@ -2188,6 +2300,17 @@ $("poTo").onchange=e=>{PO.to=e.target.value;drawPo()};
 $("poLoc").onchange=e=>{PO.loc=e.target.value;drawPo()};
 $("poQ").oninput=e=>{PO.q=e.target.value;drawPo()};
 $("poStat").onchange=e=>{PO.stat=e.target.value;drawPo()};
+$("poVert").onchange=e=>{PO.vert=e.target.value;try{localStorage.setItem("zpovert",PO.vert)}catch(x){}drawPo()};
+[["fbLevel","level"],["fbBasis","basis"],["fbSort","sort"]].forEach(([id,k])=>$(id).onchange=e=>{FB[k]=e.target.value;if(k==="level")FB_EXP.clear();fbSave();drawPo()});
+$("fbQ").oninput=debounce(e=>{FB.q=e.target.value;fbSave();drawPo()},250);
+$("fbDl").onclick=()=>{if(window.__fbCsv)dlCsv(window.__fbCsv(),`Zepto_fill_rate_by_${FB.level}_${poToday()}.csv`)};
+const poOpenFromBox=()=>{const v=$("poOpenQ").value.trim().toUpperCase();if(v)openPo(v)};
+$("poOpenGo").onclick=poOpenFromBox;
+$("poOpenQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();poOpenFromBox()}};
+$("poOpenQ").onchange=e=>{const v=e.target.value.trim().toUpperCase();if(v&&(GROW.po||[]).some(x=>x[0].toUpperCase()===v))openPo(v)};
+$("poOpenClose").onclick=()=>{PV="";$("poOpenQ").value="";$("poView").innerHTML='<div class="note">Pick any PO to see its fill rate, plants and non-plants separately, and every line.</div>';try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}drawPo()};
+$("poOpenLink").onclick=()=>{const u=location.origin+location.pathname+"#po="+encodeURIComponent(PV);(navigator.clipboard?.writeText(u)||Promise.reject()).then(()=>{$("poOpenLink").textContent="Link copied"},()=>prompt("Copy this link",u));setTimeout(()=>$("poOpenLink").textContent="Copy link to this PO",2000)};
+addEventListener("hashchange",()=>{const m=location.hash.match(/^#po=([\w-]+)/);if(m&&m[1]!==PV)openPo(decodeURIComponent(m[1]))});
 const dlCsv=(text,name)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 [["psGroup","group"],["psLoc","loc"],["psStat","stat"],["psCat","cat"],["psFrom","from"],["psTo","to"]].forEach(([id,k])=>$(id).onchange=e=>{PS[k]=e.target.value;if(k==="group"){PS.k="date";PS.d=-1;PS_EXP.clear()}psSave();drawPo()});
 [["psPo","po"],["psSku","sku"],["psMin","min"],["psMax","max"]].forEach(([id,k])=>$(id).oninput=debounce(e=>{PS[k]=e.target.value;psSave();drawPo()},250));
@@ -2250,6 +2373,7 @@ $("selK").onchange=e=>{K=+e.target.value;draw()};
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
 try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","cat","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
+if(PV)TAB="po";   // a #po= link opens the POs tab on that PO
 document.querySelectorAll(".tab").forEach(e=>e.hidden=e.id!=="t-"+TAB);
 document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===TAB));
 // Pick up changes made elsewhere (another browser, another person) whenever this page comes back into view.
