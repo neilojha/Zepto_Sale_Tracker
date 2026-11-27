@@ -972,7 +972,24 @@ def sheet_backup(df, name):
     None when no sheet is set up, {"tabs": [...]} when backed up, {"error": why} when it could not be."""
     try:
         conf = sheet_conf()
-        return sheets.backup_upload(conf, df, name) if conf else None
+        return sheets.backup_upload(conf, df) if conf else None
+    except Exception as e:
+        return dict(error=str(e)[:300])
+
+
+# the Google Sheet tabs each upload route changes (copied whole after a successful upload)
+SHEET_ROUTE_TABS = {"/api/master": ["Master (SKU list)"], "/api/master/upload": ["Master (SKU list)"], "/api/sku": ["Master (SKU list)"],
+                    "/api/ads/upload": ["Ads"], "/api/inventory/upload": ["Inventory"], "/api/performance/upload": ["Performance", "Inventory"],
+                    "/api/listing/upload": ["Con-Dis"], "/api/po/upload": ["PO", "GRN"], "/api/grn/upload": ["GRN"], "/api/actions": ["Actions"]}
+
+
+def sheet_backup_tables(tabs):
+    """Copy whole tables of the dashboard to their tabs in the backup sheet. Never raises. Same answers as sheet_backup."""
+    try:
+        conf = sheet_conf()
+        if not conf:
+            return None
+        return sheets.send(conf, [sheets.table_op(t, getattr(STORE, sheets.TABLES[t]["read"])()) for t in tabs])
     except Exception as e:
         return dict(error=str(e)[:300])
 
@@ -1020,6 +1037,9 @@ class H(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _json(self, obj, code=200):
+        tabs = getattr(self, "_sheet_tabs", None)
+        if tabs and isinstance(obj, dict) and obj.get("ok"):   # an upload or edit that changed tables: copy them to the sheet
+            obj["sheet_tables"] = sheet_backup_tables(tabs)
         self._send(code, json.dumps(obj, separators=(",", ":")).encode())
 
     def _file(self, body, fname, ctype):
@@ -1103,6 +1123,8 @@ class H(http.server.BaseHTTPRequestHandler):
         route = self.path.split("?")[0]
         if route not in ("/api/upload", "/api/master", "/api/master/upload", "/api/sku", "/api/ads/upload", "/api/inventory/upload", "/api/performance/upload", "/api/listing/upload", "/api/po/upload", "/api/grn/upload", "/api/actions"):
             return self._json({"error": "not found"}, 404)
+        dry = route == "/api/master/upload" and "mode=apply" not in self.path      # a preview changes nothing
+        self._sheet_tabs = None if dry else SHEET_ROUTE_TABS.get(route)
         try:
             size = int(self.headers.get("Content-Length", 0))
             if size > MAX_BODY:

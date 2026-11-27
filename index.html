@@ -2264,9 +2264,9 @@ async function upload(files){
       else if(j.days)notes.push(`<span style="color:var(--good)">Checked: the stored totals match the file on all ${j.days} day${j.days>1?"s":""} (${num(j.file_units)} units, ${inr(j.file_gmv)}).</span>`);
       if(j.hidden&&j.hidden.units>0)notes.push(`<b style="color:var(--bad)">${num(j.hidden.units)} units (${inr(j.hidden.gmv)}) on these days belong to SKUs you deleted (${j.hidden.skus.slice(0,3).map(esc).join(", ")}${j.hidden.skus.length>3?"...":""}), so the dashboard leaves them out and will show less than Zepto. Restore them on the Mapping tab to match.</b>`);
       if(j.sheet){   // the same rows also go to the backup Google Sheet, when one is set up
-        const tabs=j.sheet.tabs||[],all=tabs.find(t=>t.tab==="All sales"),months=tabs.filter(t=>t.tab!=="All sales").map(t=>esc(t.tab));
+        const sales=(j.sheet.tabs||[]).find(t=>t.tab==="Sales");
         notes.push(j.sheet.error?`<b style="color:var(--bad)">${esc(f.name)} is saved on the dashboard, but the Google Sheet backup failed: ${esc(j.sheet.error)} Upload the file again to retry the backup.</b>`
-          :`<span style="color:var(--good)">Backed up to the Google Sheet: ${num(all?all.written:0)} rows with sales, in ${months.concat("All sales").join(", ")}.</span>`)}
+          :`<span style="color:var(--good)">Backed up to the Google Sheet: ${num(sales?sales.written:0)} rows with sales, in the Sales tab.</span>`)}
       if(j.provisional&&j.provisional.length)notes.push(`${j.provisional.length} day${j.provisional.length>1?"s":""} (${j.provisional.slice(0,4).map(fd).join(", ")}${j.provisional.length>4?"...":""}) came from an export taken less than ${j.settle_days} days after the sale, and Zepto may still correct them: upload a newer export covering them in a few days.`);
     }catch(e){msg.className="upmsg err";msg.textContent=f.name+": "+e.message;return}
   }

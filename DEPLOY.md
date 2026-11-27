@@ -73,18 +73,18 @@ Advertising rows, stock snapshots and the Action tracker are saved with the rest
 
 ## Google Sheet backup
 
-Every sales upload can also be copied into a Google Sheet: one tab per month with the uploaded rows, and an **All sales** tab with every day. Only lines with a sale are kept, and uploading a file replaces the days it covers, as on the dashboard. If the sheet cannot be reached the upload still saves and says the backup failed.
+The dashboard's data can also be copied into one Google Sheet, with a tab for each table: **Sales**, **Master (SKU list)**, **PO**, **GRN**, **Ads**, **Inventory**, **Performance**, **Con-Dis** and **Actions**, plus a **Read me**. **Sales** keeps only lines with a sale, and uploading a file replaces the days it covers, as on the dashboard. Every other tab is a full copy of its table, rewritten whenever that table changes (an upload, a price edit, or an action saved). If the sheet cannot be reached the change still saves on the dashboard and the upload says the backup failed.
 
 The sheet needs a small script, because the live site cannot sign in to Google. Set it up once:
 
 1. Run `.venv\Scripts\python tools\sheet_backup.py prepare`. It creates a token and writes the script to `data/sheet_backup_script.gs` (also on the clipboard).
 2. In the sheet: **Extensions > Apps Script**. Replace the sample code with that script and save.
 3. **Deploy > New deployment > Web app**. Execute as **Me**, who has access **Anyone**. Deploy, allow access, and copy the **Web app URL**.
-4. Run `.venv\Scripts\python tools\sheet_backup.py connect URL`, then `test`, then `backfill` to copy every sale already in the database.
+4. Run `.venv\Scripts\python tools\sheet_backup.py connect URL`, then `test`, then `backfill` to copy the whole database (every tab) into the sheet.
 
 The address and token are kept with the data (the `settings` collection), so nothing changes on Render. `SHEET_BACKUP_URL` and `SHEET_BACKUP_TOKEN` in the environment override them. If you change the script later, paste it again and use **Deploy > Manage deployments > Edit > New version**, which keeps the same address.
 
-To restore from the sheet, download a tab as CSV and upload it on the dashboard like any Zepto sales file.
+To restore from the sheet, download a tab as CSV and upload it on the dashboard like the matching file (Sales like any Zepto sales file).
 
 ## Checking the code
 

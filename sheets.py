@@ -1,22 +1,34 @@
-"""Google Sheet backup of sales uploads.
+"""Google Sheet backup of the dashboard's data (see DEPLOY.md, "Google Sheet backup").
 
-The backup sheet has an Apps Script web app (tools/sheet_backup.gs). Every sales upload is sent to it and written into:
-  one tab per month, e.g. "Nov 2026"   the raw rows of the uploaded file, plus the file name and when it was backed up
-  "All sales"                          the six columns the dashboard keeps, for every day
+The backup sheet has one tab per table, named as the dashboard names them:
+  Sales                                 the sales lines (Quantity or GMV above zero)
+  Master (SKU list), PO, GRN, Ads, Inventory, Performance, Con-Dis, Actions
 
-Rows are replaced by Sales Date, the rule the dashboard itself uses, so a newer export of a day never leaves two
-copies of that day. Only lines with a sale are sent (Quantity or GMV above zero), which is what the dashboard stores:
-a month's export is mostly zero lines, and they would fill the sheet's 10 million cells within a year.
-Both tabs keep Zepto's own column names and date format, so a tab downloaded as CSV uploads straight back.
+Sales is kept by day: an upload replaces the days it covers, the rule the dashboard uses, so a newer export of a day
+never leaves two copies. Every other tab is a copy of the whole table and is rewritten in full when that table changes.
+Each tab keeps the dashboard's own column names, and numbers stay numbers, so a tab downloaded as CSV uploads back.
+The Apps Script web app (tools/sheet_backup.gs) does the writing. Requests are chunked (MAX_ROWS rows each).
 """
-import datetime, json, os, urllib.error, urllib.request
+import datetime, json, urllib.error, urllib.request
 import pandas as pd
-from storage import COLS, _clean_upload
+from storage import (COLS, MASTER_COLS, PO_COLS, PO_NUM, GRN_COLS, GRN_NUM, ADS_COLS, ADS_NUM, INV_COLS, INV_NUM,
+                     PERF_COLS, LISTING_COLS, ACT_COLS, _clean_upload)
 
-RAW_COLS = ["Sales Date", "SKU Name", "SKU ID", "City", "Brand Name", "Manufacturer ID", "Manufacturer Name", "SKU Category", "Quantity", "GMV"]
-RAW_HEADER = RAW_COLS + ["Source file", "Backed up at (UTC)"]
-ALL_TAB = "All sales"
-NUMERIC = ("Quantity", "GMV")
+SALES_TAB = "Sales"
+SALES_NUM = ("Quantity", "GMV")
+# tab -> the table's columns, its numeric columns (the rest are written as text, so IDs and dates stay exactly as
+# they are), and the storage method that reads the whole table
+TABLES = {
+    "Master (SKU list)": dict(cols=MASTER_COLS, num=("lp", "sp", "deleted", "target_roas", "unit_target"), read="master"),
+    "PO": dict(cols=PO_COLS, num=PO_NUM, read="po"),
+    "GRN": dict(cols=GRN_COLS, num=GRN_NUM, read="grn"),
+    "Ads": dict(cols=ADS_COLS, num=ADS_NUM, read="ads"),
+    "Inventory": dict(cols=INV_COLS, num=INV_NUM, read="inventory"),
+    "Performance": dict(cols=PERF_COLS, num=(), read="perf"),     # kept as text so a blank figure stays blank
+    "Con-Dis": dict(cols=LISTING_COLS, num=(), read="listing"),
+    "Actions": dict(cols=ACT_COLS, num=(), read="actions"),
+}
+TAB_NAMES = [SALES_TAB] + list(TABLES)
 MAX_ROWS = 4000          # rows per request, to stay well inside Apps Script's time limit
 TIMEOUT = 120
 
@@ -25,49 +37,47 @@ class SheetError(Exception):
     pass
 
 
-def month_tab(iso_month):
-    """'2026-11' -> 'Nov 2026'"""
-    return datetime.date(int(iso_month[:4]), int(iso_month[5:7]), 1).strftime("%b %Y")
+def _cell(v, numeric):
+    if numeric:
+        try:
+            x = float(v)
+        except (TypeError, ValueError):
+            return ""
+        if x != x:                      # NaN: no figure
+            return ""
+        return int(x) if x == int(x) else round(x, 4)
+    return "" if pd.isna(v) else str(v)
 
 
-def _num(x):
-    x = float(x)
-    return int(x) if x == int(x) else round(x, 2)
+def _op(tab, cols, num, df, keys=None, clear=False):
+    """One write: the tab, its header, and df's rows in the column order of cols."""
+    num = set(num)
+    rows = [[_cell(v, c in num) for c, v in zip(cols, rec)]
+            for rec in df.reindex(columns=cols).itertuples(index=False, name=None)]
+    return dict(tab=tab, header=list(cols), key_col=0, keys=list(keys or []), clear=clear, rows=rows,
+                text_cols=[i for i, c in enumerate(cols) if c not in num])
 
 
-def _rows(df, cols, tail=()):
-    """df as lists of plain Python values: numbers for Quantity and GMV, text for the rest, '' for blanks."""
-    out = []
-    for rec in df[cols].itertuples(index=False, name=None):
-        out.append([_num(v) if c in NUMERIC else ("" if pd.isna(v) else str(v)) for c, v in zip(cols, rec)] + list(tail))
-    return out
-
-
-def _op(tab, header, keys, rows):
-    return dict(tab=tab, header=header, key_col=0, keys=keys, rows=rows,
-                text_cols=[i for i, c in enumerate(header) if c not in NUMERIC])
-
-
-def build_ops(df, name="", now=None, source=None):
-    """The writes for one uploaded file: a month tab per month it covers, then the All sales tab.
-    Every date in the file is replaced, including dates on which nothing sold."""
+def sales_upload_op(df):
+    """The Sales tab's write for one uploaded file: its sales lines, and every day in the file (a day with no sales
+    clears its old rows)."""
     f = _clean_upload(df).copy()
-    for c in NUMERIC:
+    for c in SALES_NUM:
         f[c] = pd.to_numeric(f[c], errors="coerce").fillna(0)
     f["_dt"] = pd.to_datetime(f["Sales Date"], format="%d-%m-%Y")
-    for c in RAW_COLS:
-        if c not in f.columns:
-            f[c] = ""
-    stamp = (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%d %H:%M")
-    tail = [source or os.path.basename(name or "")[:200], stamp]
     sold = f[(f["Quantity"] > 0) | (f["GMV"] > 0)].sort_values("_dt", kind="stable")
-    days = lambda d: [x.strftime("%d-%m-%Y") for x in sorted(d["_dt"].unique())]
-    ops = []
-    for m in sorted(f["_dt"].dt.strftime("%Y-%m").unique()):
-        ops.append(_op(month_tab(m), RAW_HEADER, days(f[f["_dt"].dt.strftime("%Y-%m") == m]),
-                       _rows(sold[sold["_dt"].dt.strftime("%Y-%m") == m], RAW_COLS, tail)))
-    ops.append(_op(ALL_TAB, COLS, days(f), _rows(sold, COLS)))
-    return ops
+    return _op(SALES_TAB, COLS, SALES_NUM, sold, keys=list(dict.fromkeys(f["Sales Date"])))
+
+
+def sales_all_op(rows):
+    """The whole Sales tab: rows is every sales line (Sales Date ... GMV)."""
+    return _op(SALES_TAB, COLS, SALES_NUM, rows, clear=True)
+
+
+def table_op(tab, df):
+    """The whole of one table (TABLES[tab]) as its tab."""
+    t = TABLES[tab]
+    return _op(tab, t["cols"], t["num"], df, clear=True)
 
 
 def _post(url, body):
@@ -121,8 +131,10 @@ def send(conf, ops, post=None):
             part = op["rows"][i:i + room]
             w = {k: op[k] for k in ("tab", "header", "key_col", "text_cols") + (("index",) if "index" in op else ())}
             w["rows"] = part
-            if first:
-                w["keys"] = op["keys"]
+            if first:                    # the first part alone says what to remove: the days, or the whole tab
+                w["keys"] = op.get("keys", [])
+                if op.get("clear"):
+                    w["clear"] = True
             else:
                 w["cont"] = True
             pending.append(w)
@@ -133,5 +145,6 @@ def send(conf, ops, post=None):
     return dict(tabs=list(done.values()))
 
 
-def backup_upload(conf, df, name="", post=None):
-    return send(conf, build_ops(df, name), post)
+def backup_upload(conf, df, post=None):
+    """Copy one uploaded sales file to the Sales tab."""
+    return send(conf, [sales_upload_op(df)], post)

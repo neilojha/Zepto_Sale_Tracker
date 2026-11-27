@@ -1,9 +1,9 @@
-"""Set up and fill the Google Sheet backup of sales (see DEPLOY.md, "Google Sheet backup").
+"""Set up and fill the Google Sheet backup (see DEPLOY.md, "Google Sheet backup").
 
     .venv\\Scripts\\python tools\\sheet_backup.py prepare        write the sheet's script with your own token, and copy it
     .venv\\Scripts\\python tools\\sheet_backup.py connect URL    remember the web app address once it answers
     .venv\\Scripts\\python tools\\sheet_backup.py test           write, replace and remove rows on a scratch tab
-    .venv\\Scripts\\python tools\\sheet_backup.py backfill       copy every sale in the database into the sheet
+    .venv\\Scripts\\python tools\\sheet_backup.py backfill       copy the whole database to the sheet, every tab
     .venv\\Scripts\\python tools\\sheet_backup.py status
 
 It uses the same storage as the dashboard. With MONGODB_URI in .env that is the live database, so the live site
@@ -14,7 +14,6 @@ import os, re, secrets, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-import pandas as pd
 import serve, sheets
 from storage import make_store, COLS
 
@@ -25,13 +24,14 @@ TEMPLATE = os.path.join(ROOT, "tools", "sheet_backup.gs")
 SCRIPT = os.path.join(ROOT, "data", "sheet_backup_script.gs")
 URL = re.compile(r"https://script\.google\.com/macros/s/[\w-]+/exec")
 TEST_TAB = "zz backup test"
-README = ["This sheet is a backup of the Zepto sales the Ugaoo x Zepto Sale Tracker holds. The dashboard writes it; nothing reads it back.",
-          "Month tabs (for example Nov 2026): the rows of each uploaded Zepto sales file, with the file name and when it was backed up.",
-          "All sales: every day's sales lines in the six columns the dashboard keeps.",
-          "Only lines with a sale are kept (Quantity or GMV above zero). Lines where a SKU sold nothing in a city are left out.",
-          "Uploading a file replaces the days it covers, so a newer export of a day never leaves two copies.",
-          "To restore: download a tab as CSV (File > Download) and upload it on the dashboard like any Zepto sales file.",
-          "Please do not edit the first row of a tab or the Sales Date column: the backup finds a day's rows by them."]
+README = ["This sheet is a backup of the Ugaoo x Zepto Sale Tracker. The dashboard writes it; nothing reads it back.",
+          "Sales: the sales lines of every uploaded Zepto sales file (lines where a SKU sold, Quantity or GMV above zero). Uploading a file replaces the days it covers.",
+          "Master (SKU list): the price list, with the deleted flag, target ROAS and unit target per SKU.",
+          "PO, GRN: the purchase order lines and the goods receipts, as uploaded or read from Zepto's emails.",
+          "Ads, Inventory, Performance, Con-Dis, Actions: the advertising, stock snapshots, product performance, Continue/Discontinue status and the action tracker.",
+          "Each of these tabs is a full copy of its table, rewritten whenever the table changes.",
+          "To restore a tab: download it as CSV (File > Download) and upload it on the dashboard like the matching Zepto file.",
+          "Please do not edit the first row of a tab or the key columns (Sales Date for Sales): the backup finds rows by them."]
 
 
 def conf(need_url=True):
@@ -76,7 +76,7 @@ def connect(url):
         sys.exit(f"Not saved: {e}")
     STORE.set_setting(KEY, c)
     print(f'Connected to "{r["sheet"]}". Tabs now: {", ".join(r["tabs"])}')
-    print("Sales uploads on the dashboard are backed up to it from now on.")
+    print("Uploads and edits on the dashboard are backed up to it from now on.")
 
 
 def test():
@@ -96,7 +96,9 @@ def test():
         finally:
             sheets.MAX_ROWS = old
         assert (s["written"], s["rows"]) == (5, 6), s
-        print("PASS write, replace a day, clear a day, split write. Leaving the scratch tab for a look; `test --drop` removes it.")
+        w = sheets.send(c, [dict(op([], [mk("04-01-2030", 1, 1)]), clear=True)])["tabs"][0]   # a whole-tab write replaces every row
+        assert (w["written"], w["rows"]) == (1, 1), w
+        print("PASS write, replace a day, clear a day, split write, replace a whole tab. Leaving the scratch tab for a look; `test --drop` removes it.")
     except AssertionError as err:
         sys.exit(f"FAIL: the sheet answered {err}")
     except sheets.SheetError as err:
@@ -107,23 +109,20 @@ def drop_test():
     print("Scratch tab removed." if sheets.call(conf(), "drop_test")["dropped"] else "There was no scratch tab.")
 
 
-def backfill(replace=False):
+def backfill():
     c = conf()
-    have = set(sheets.call(c, "ping")["tabs"])
     f = STORE.facts()
-    df = f.rows[COLS].copy()
-    ops = sheets.build_ops(df, source="Dashboard database (before daily backups began)")
-    clash = sorted(have & {o["tab"] for o in ops})
-    if clash and not replace:
-        sys.exit(f"The sheet already has {', '.join(clash)}. Backfilling again replaces every day in them with the database's copy "
-                 "(month tabs lose Zepto's extra columns for those days). To do that anyway, add --replace.")
-    note = dict(tab="Read me", header=["About this sheet"], key_col=0, keys=README, rows=[[x] for x in README], text_cols=[0], index=0)
-    total = 0
-    for o in [note] + ops:
+    note = dict(tab="Read me", header=["About this sheet"], key_col=0, keys=[], rows=[[x] for x in README],
+                text_cols=[0], clear=True)
+    ops = [note, sheets.sales_all_op(f.rows[COLS])] + [sheets.table_op(t, getattr(STORE, sheets.TABLES[t]["read"])())
+                                                      for t in sheets.TABLES]
+    for o in ops:
         r = sheets.send(c, [o])["tabs"][0]
-        print(f'  {r["tab"]:<10} {r["written"]:>6} rows written, {r["rows"]:>6} in the tab')
-        total += r["written"] if o is not note and o["tab"] != sheets.ALL_TAB else 0
-    print(f"Done: {len(f.days)} days ({f.days[0]} to {f.days[-1]}), {total} sales lines, in {len(ops) - 1} month tabs and All sales.")
+        print(f'  {r["tab"]:<18} {r["written"]:>6} rows written, {r["rows"]:>6} in the tab')
+    if f.days:
+        print(f"Done: sales from {f.days[0]} to {f.days[-1]} ({len(f.days)} days).")
+    else:
+        print("Done: the database has no sales yet.")
 
 
 def status():
@@ -148,7 +147,7 @@ if __name__ == "__main__":
     elif cmd == "test":
         drop_test() if "--drop" in a else test()
     elif cmd == "backfill":
-        backfill("--replace" in a)
+        backfill()
     elif cmd == "status":
         status()
     else:

@@ -90,7 +90,9 @@ class FakeSheet:
         for w in body["writes"]:
             rows = self.tabs.setdefault(w["tab"], [])
             at, deleted = w.get("at", 0), 0
-            if w.get("keys"):
+            if w.get("clear"):
+                deleted, at, rows[:] = len(rows), 0, []
+            elif w.get("keys"):
                 hit = [i for i, r in enumerate(rows) if r[w["key_col"]] in set(w["keys"])]
                 runs = sum(1 for j, i in enumerate(hit) if j == 0 or hit[j - 1] != i - 1)
                 first = hit[0] if hit else None
@@ -121,37 +123,47 @@ mongo.set_setting("sheet_backup", {"url": "https://script.google.com/macros/s/x/
 fake = FakeSheet(); real_post, sheets._post = sheets._post, fake
 try:
     r = serve.merge_upload(two.to_csv(index=False).encode(), "SALES_two.csv")["sheet"]
-    assert {t["tab"]: t["written"] for t in r["tabs"]} == {"Nov 2030": sold, "Dec 2030": sold, "All sales": 2 * sold}, r
-    w = {x["tab"]: x for x in fake.calls[0]["writes"]}
-    assert w["Nov 2030"]["header"] == sheets.RAW_HEADER and w["Nov 2030"]["keys"] == ["30-11-2030"] and w["All sales"]["keys"] == ["30-11-2030", "01-12-2030"]
-    assert w["All sales"]["header"] == list(serve.COLS) and all(len(x) == 6 for x in w["All sales"]["rows"])
-    row = w["Nov 2030"]["rows"][0]
-    assert len(row) == 12 and row[0] == "30-11-2030" and row[4] == "Ugaoo" and row[5] == "" and row[10] == "SALES_two.csv" and isinstance(row[8], int), row
-    assert all(isinstance(v, (str, int, float)) and not isinstance(v, bool) for x in w["Nov 2030"]["rows"] for v in x), "plain JSON values only"
-    assert [x[0] for x in fake.tabs["All sales"]] == ["30-11-2030"] * sold + ["01-12-2030"] * sold, "rows go up in date order"
+    assert {t["tab"]: t["written"] for t in r["tabs"]} == {"Sales": 2 * sold}, r
+    w = fake.calls[0]["writes"][0]
+    assert w["tab"] == "Sales" and w["header"] == list(serve.COLS) and w["keys"] == ["30-11-2030", "01-12-2030"] and "clear" not in w
+    assert all(len(x) == 6 for x in w["rows"]) and w["rows"][0][0] == "30-11-2030" and isinstance(w["rows"][0][4], int)
+    assert all(isinstance(v, (str, int, float)) and not isinstance(v, bool) for x in w["rows"] for v in x), "plain JSON values only"
+    assert [x[0] for x in fake.tabs["Sales"]] == ["30-11-2030"] * sold + ["01-12-2030"] * sold, "rows go up in date order"
     # the same days again: replaced where they were, not added twice; a day with no sales still clears its old rows
     serve.merge_upload(two.to_csv(index=False).encode(), "SALES_two_newer.csv")
-    assert len(fake.tabs["All sales"]) == 2 * sold and len(fake.tabs["Nov 2030"]) == sold and fake.tabs["Nov 2030"][0][10] == "SALES_two_newer.csv"
+    assert len(fake.tabs["Sales"]) == 2 * sold
     serve.merge_upload(two[two["Sales Date"] == "30-11-2030"].to_csv(index=False).encode(), "SALES_nov_only.csv")
-    assert [x[0] for x in fake.tabs["All sales"]] == ["30-11-2030"] * sold + ["01-12-2030"] * sold, "a replaced day keeps its place"
+    assert [x[0] for x in fake.tabs["Sales"]] == ["30-11-2030"] * sold + ["01-12-2030"] * sold, "a replaced day keeps its place"
     none = day.assign(**{"Sales Date": "30-11-2030", "Quantity": 0, "GMV": 0})
     serve.merge_upload(none.to_csv(index=False).encode(), "zero.csv")
-    assert fake.tabs["Nov 2030"] == [] and [x[0] for x in fake.tabs["All sales"]] == ["01-12-2030"] * sold
+    assert [x[0] for x in fake.tabs["Sales"]] == ["01-12-2030"] * sold
     # a write too big for one request carries on where the sheet says the last part ended
     sheets.MAX_ROWS, n0 = max(2, sold // 2), len(fake.calls)
     serve.merge_upload(two.to_csv(index=False).encode(), "SALES_split.csv")
-    parts = [x for c in fake.calls[n0:] for x in c["writes"] if x["tab"] == "All sales"]
+    parts = [x for c in fake.calls[n0:] for x in c["writes"]]
     assert len(fake.calls) - n0 > 1 and "keys" in parts[0] and all("at" in x and "keys" not in x for x in parts[1:]), "later parts continue, they do not delete"
     assert all(sum(len(x["rows"]) for x in c["writes"]) <= sheets.MAX_ROWS for c in fake.calls[n0:])
-    assert sorted(x[0] for x in fake.tabs["All sales"]) == sorted(["30-11-2030"] * sold + ["01-12-2030"] * sold) and len(fake.tabs["Dec 2030"]) == sold
-    # a sheet that cannot be reached never fails the upload
+    assert sorted(x[0] for x in fake.tabs["Sales"]) == sorted(["30-11-2030"] * sold + ["01-12-2030"] * sold)
+    sheets.MAX_ROWS = 4000
+    # the other tables: each is copied whole to its own tab, and a later copy replaces the earlier one
+    mongo.save_action(dict(id="a1", sku_id="s1", product_name="Pot", issue_type="Stock"))
+    mongo.save_action(dict(id="a2", sku_id="s2", product_name="Tray", issue_type="Price"))
+    t = serve.sheet_backup_tables(["Actions", "Master (SKU list)"])
+    assert [x["tab"] for x in t["tabs"]] == ["Actions", "Master (SKU list)"] and "Master (SKU list)" in fake.tabs, t
+    assert len(fake.tabs["Actions"]) == 2 and fake.calls[-1]["writes"][0]["clear"] is True
+    mongo.delete_action("a1")
+    serve.sheet_backup_tables(["Actions"])
+    assert len(fake.tabs["Actions"]) == 1 and fake.tabs["Actions"][0][0] == "a2"
+    assert fake.calls[-1]["writes"][0]["header"] == list(sheets.TABLES["Actions"]["cols"])
+    # a sheet that cannot be reached never fails the upload or the table copy
     fake.fail = "the sheet's web app could not be reached (timed out)."
     r = serve.merge_upload(two.to_csv(index=False).encode(), "SALES_two.csv")
     assert r["dates"] and r["sheet"] == {"error": fake.fail}, r
+    assert serve.sheet_backup_tables(["PO"]) == {"error": fake.fail}
 finally:
     sheets._post, sheets.MAX_ROWS = real_post, 4000
     mongo.set_setting("sheet_backup", None)
-print("PASS Google Sheet backup: tabs, replace by date, split writes, failure only warns")
+print("PASS Google Sheet backup: Sales by day, whole tables, split writes, failure only warns")
 try:
     serve.merge_upload(b"a,b\n1,2\n"); raise SystemExit("bad file was accepted")
 except ValueError as e:
