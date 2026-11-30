@@ -870,6 +870,33 @@ def export_listing():
     return buf.getvalue(), f"Zepto_con_dis_{datetime.date.today().isoformat()}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
+# DSD cities: small store-level POs that come without GRN emails. Their lines count as fully delivered.
+# Add a city with tools/dsd_cities.py (the list is kept with the data, so it applies on Render too).
+DSD_CITIES_DEFAULT = ["IDR", "COI", "VJW", "LDH", "JLR", "NAG", "DED", "AGR"]
+
+
+def dsd_cities():
+    v = STORE.setting("dsd_cities")
+    return [str(x).upper() for x in v] if isinstance(v, list) and v else DSD_CITIES_DEFAULT
+
+
+def dsd_adjust(po):
+    """PO lines for DSD cities, not cancelled: GRN and ASN equal the ordered quantity, and the line is GRN done.
+    Works on a copy; the stored PO lines are not changed."""
+    po = po.copy()
+    if not len(po):
+        return po
+    pat = re.compile(r"\b(?:%s)\d+" % "|".join(map(re.escape, dsd_cities())))
+    hit = pd.Series([bool(pat.search(f"{l} {s}")) for l, s in zip(po["location"].astype(str), po["store_code"].astype(str))], index=po.index)
+    sel = hit & ~po["status"].astype(str).str.contains("CANCEL", case=False)
+    if sel.any():
+        qty = po.loc[sel, "qty"].astype(float)
+        po.loc[sel, "grn_qty"] = qty
+        po.loc[sel, "asn_qty"] = pd.concat([po.loc[sel, "asn_qty"].astype(float), qty], axis=1).max(axis=1)
+        po.loc[sel, "status"] = "GRN_DONE"
+    return po
+
+
 def growth_payload():
     """Advertising rows, the latest stock snapshot (plus stock history per SKU) and the action tracker."""
     a, inv = STORE.ads(), STORE.inventory()
@@ -890,7 +917,7 @@ def growth_payload():
     # PO lines: [PO no., PO date, expiry, status, location, sku_id, SKU desc, qty, ASN qty, GRN qty, landing cost, vendor,
     #            store code, source ("mail" = from Zepto's PO email, else the portal dump)]
     po = [[r.po_number, r.po_date, r.expiry_date, r.status, r.location, r.sku_id, r.product_name, float(r.qty), float(r.asn_qty),
-           float(r.grn_qty), float(r.landing_cost), r.vendor, r.store_code, r.source] for r in STORE.po().itertuples()]
+           float(r.grn_qty), float(r.landing_cost), r.vendor, r.store_code, r.source] for r in dsd_adjust(STORE.po()).itertuples()]
     # GRN lines: [GRN code, GRN date, PO no., PO date, expiry, location, sku_id, product name, PO qty, ASN qty, GRN qty, cost price]
     grn = [[r.grn_code, r.grn_date, r.po_number, r.po_date, r.expiry_date, r.location, r.sku_id, r.product_name, float(r.po_qty),
             float(r.asn_qty), float(r.grn_qty), float(r.cost_price), r.vendor] for r in STORE.grn().itertuples()]
