@@ -270,6 +270,16 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
     <div class="note" id="invMsg" role="status" style="margin-top:8px"></div></section>
   <div class="kpis" id="invKpis"></div>
   <div class="grid">
+    <section class="wide" id="csSec"><h2>City stock vs city sales: what to liquidate</h2>
+      <div class="tool" style="margin:6px 0 4px"><label>DRR from <select id="csWin" aria-label="Days of sales for DRR"><option value="7">last 7 days</option><option value="14">last 14 days</option><option value="30">last 30 days</option></select></label>
+        <label>High stock above <input type="number" id="csCover" min="3" max="180" step="1" style="width:64px" class="mapin num" aria-label="Days of cover counted as high stock"> days of cover</label>
+        <select id="csCat" aria-label="Category"></select>
+        <select id="csView" aria-label="View"><option value="city">By city</option><option value="list">Liquidation list (city × SKU)</option></select>
+        <input type="search" id="csQ" placeholder="Search city or SKU" aria-label="Search city or SKU">
+        <button class="btn" id="csDl" type="button">Download (CSV)</button></div>
+      <div class="kpis" id="csKpis" style="margin-top:8px"></div>
+      <div class="note" id="csNote" style="margin-top:8px"></div>
+      <div class="tscroll" id="csTable" style="margin-top:8px"></div></section>
     <section class="wide"><h2>Lowest days of cover</h2><div class="note" id="invCoverNote"></div><div class="chart"><canvas id="invCoverC" role="img" aria-label="Days of cover for the lowest SKUs"></canvas></div></section>
     <section class="wide"><h2>Stock by SKU</h2><div class="tool" style="margin:0 0 6px"><input type="search" id="invQ" placeholder="Search SKU name" aria-label="Search SKU"><select id="invCat" aria-label="Category"></select><select id="invLst" aria-label="Con/Dis"><option value="">All Con/Dis</option><option value="Continue">Con</option><option value="Discontinue">Dis</option><option value="none">Not in sheet</option></select><select id="invStat" aria-label="Stock status"><option value="">All stock statuses</option><option>Out of stock</option><option>Low stock</option><option>OK</option><option>Overstock</option><option>No sales</option><option>Not in snapshot</option></select></div><div class="tscroll" id="invTable"></div></section>
     <section><h2>Stock by location</h2><div class="tscroll" id="invLoc"></div></section>
@@ -2136,7 +2146,79 @@ function stockStatus(r){
   return r.cover<CT.cover?"Low stock":r.cover>60?"Overstock":"OK";
 }
 const STK_CLS={"Not in snapshot":"flat","Out of stock":"slip","Low stock":"slip","OK":"rise","Overstock":"neww","No sales":"flat"};
+/* ---------- City stock vs city sales (Inventory tab) ----------
+   Stock on hand per city from the latest inventory snapshot, against each city's DRR for the same SKU over the last
+   7/14/30 sales days. Excess = stock above the target days of cover; dead stock = stock with no sales in the window. */
+let CS={win:"14",cover:30,cat:"",view:"city",q:""};
+try{const p=JSON.parse(localStorage.getItem("zcs"));if(p)CS={...CS,...p}}catch(e){}
+if(!["7","14","30"].includes(CS.win))CS.win="14";if(!(CS.cover>=3&&CS.cover<=180))CS.cover=30;if(!["city","list"].includes(CS.view))CS.view="city";
+["cat","q"].forEach(k=>{if(typeof CS[k]!=="string")CS[k]=""});
+const csSave=()=>{try{localStorage.setItem("zcs",JSON.stringify(CS))}catch(e){}};
+const CS_EXP=new Set(),CS_SALES={};   // expanded cities; city sales by window, fetched once per window and sales day
+const cityKey=s=>String(s||"").trim().toLowerCase().replace(/\s+/g," ");
+async function csLoad(win){
+  const end=RAW.days[RAW.days.length-1],from=addDays(end,-(+win-1)),k=win+"|"+end;
+  if(CS_SALES[k])return CS_SALES[k];
+  const r=await fetch(`/api/citysales?from=${from}&to=${end}`);if(!r.ok)throw new Error("HTTP "+r.status);
+  return CS_SALES[k]=await r.json();
+}
+function csRows(sales){
+  const sk={};RAW.skus.forEach(s=>sk[s.id]=s);
+  const days=Math.max(1,sales.days||+CS.win),nameOf={},M={};
+  const row=(sku,ck)=>M[sku+"|"+ck]??={sku,ck,st:0,ib:0,sold:0,gmv:0};
+  GROW.invLatest.forEach(([sku,loc,st,ib])=>{const ck=cityKey(loc);if(!nameOf[ck])nameOf[ck]=loc;const o=row(sku,ck);o.st+=st;o.ib+=ib});
+  sales.rows.forEach(([sku,city,q,v])=>{const ck=cityKey(city);nameOf[ck]=city;const o=row(sku,ck);o.sold+=q;o.gmv+=v});
+  const T=+CS.cover;
+  const rows=Object.values(M).map(o=>{const s=sk[o.sku]||{},drr=o.sold/days,lp=s.lp||0;
+    const cover=drr>0?o.st/drr:null,excess=o.st>0?(drr>0?Math.max(0,o.st-T*drr):o.st):0;
+    return{...o,city:nameOf[o.ck]||o.ck,name:s.name||o.sku,cat:s.cat||"Unmapped",lp,drr,cover,excess,ev:excess*lp,sv:o.st*lp,dead:o.st>0&&drr===0}});
+  // where each SKU is running short: cities selling it with under 7 days of cover, for transfer requests
+  const short={};rows.forEach(r=>{if(r.drr>0&&(r.cover??0)<7)(short[r.sku]??=[]).push(r)});
+  Object.values(short).forEach(a=>a.sort((x,y)=>(x.cover??0)-(y.cover??0)));
+  rows.forEach(r=>{r.shortIn=(short[r.sku]||[]).filter(x=>x.ck!==r.ck);
+    r.action=r.st<=0?"":r.dead?"No sales in the window: discount or bundle in this city, or ask Zepto to RTV / move it":r.cover>3*T?"Heavy: city discount and ads; stop POs for this city":r.cover>T?"Push: city-level ads or visibility; hold replenishment":"OK"});
+  return{rows,days};
+}
+async function drawCs(){
+  fillCatSelect($("csCat"),CS.cat);$("csWin").value=CS.win;$("csCover").value=CS.cover;$("csView").value=CS.view;$("csQ").value=CS.q;
+  if(keepSel("csCat",CS,"cat"))csSave();
+  if(!GROW.invLatest||!GROW.invLatest.length){$("csKpis").innerHTML="";$("csNote").textContent="";$("csTable").innerHTML='<div class="note">Upload an inventory snapshot with a City column to compare city stock with city sales.</div>';return}
+  let sales;
+  try{sales=await csLoad(CS.win)}catch(e){$("csTable").innerHTML=`<div class="note">Could not load city sales: ${esc(e.message)}</div>`;return}
+  const {rows,days}=csRows(sales),T=+CS.cover,q=CS.q.trim().toLowerCase();
+  const inScope=rows.filter(r=>catMatch(r.cat,CS.cat)&&(!q||r.city.toLowerCase().includes(q)||r.name.toLowerCase().includes(q)));
+  const S=(a,f)=>a.reduce((t,r)=>t+f(r),0),stocked=inScope.filter(r=>r.st>0);
+  const latest=GROW.invDates[GROW.invDates.length-1],end=RAW.days[RAW.days.length-1],from=addDays(end,-(+CS.win-1));
+  const noLp=new Set(stocked.filter(r=>!r.lp).map(r=>r.sku)).size;
+  const ex=stocked.filter(r=>r.excess>0),dead=stocked.filter(r=>r.dead);
+  const CY={};inScope.forEach(r=>{const o=CY[r.ck]??={ck:r.ck,city:r.city,st:0,sv:0,sold:0,ex:0,ev:0,dead:0,dv:0,nx:0,rows:[]};o.rows.push(r);o.st+=r.st;o.sv+=r.sv;o.sold+=r.sold;o.ex+=r.excess;o.ev+=r.ev;if(r.dead){o.dead+=r.st;o.dv+=r.sv}if(r.excess>0)o.nx++});
+  const cities=Object.values(CY).map(o=>({...o,drr:o.sold/days,cover:o.sold>0?o.st/(o.sold/days):null}));
+  $("csKpis").innerHTML=kpi("Stock on hand",num(S(stocked,r=>r.st))+" units",`${inr(S(stocked,r=>r.sv))} at LP · ${new Set(stocked.map(r=>r.ck)).size} cities · snapshot ${fd(latest)}`)+
+    kpi("High stock",num(S(ex,r=>r.excess))+" units",`${inr(S(ex,r=>r.ev))} above ${T} days of cover · ${new Set(ex.map(r=>r.ck)).size} cities`,ex.length?"var(--bad)":"")+
+    kpi("Dead stock",num(S(dead,r=>r.st))+" units",`${inr(S(dead,r=>r.sv))} · no sales in ${days} days · ${dead.length} city-SKU pairs`,dead.length?"var(--bad)":"")+
+    kpi("Cities to act on",String(cities.filter(c=>c.ex>0).length),`of ${cities.filter(c=>c.st>0).length} with stock`);
+  $("csNote").textContent=`Stock is the ${fd(latest)} snapshot by city. DRR is each city's units sold per day for the same SKU over ${days} sales days (${fd(from)} – ${fd(end)}). High stock is everything above ${T} days of cover at that DRR; a city-SKU with stock but no sales in the window counts in full as dead stock. Values are at landing price (LP)${noLp?`; ${noLp} SKU${noLp>1?"s":""} in stock ${noLp>1?"have":"has"} no LP yet, so ${noLp>1?"their":"its"} value shows ₹0 (fill it on the Mapping tab)`:""}. ${CS.view==="city"?"Click a city to see its SKUs and what to do with each.":"Short in: cities selling the same SKU with under 7 days of cover, where Zepto could move the stock."}`;
+  const covTxt=x=>x==null?"no sales":x>=999?"999+":Math.round(x)+" d";
+  const covCls=(x,st)=>st<=0?"":x==null?"neg":x>3*T?"neg":x>T?"":"pos";
+  const actChip=a=>!a||a==="OK"?`<span class="chip rise">OK</span>`:a.startsWith("No sales")?`<span class="chip slip">Dead stock</span>`:a.startsWith("Heavy")?`<span class="chip slip">Heavy</span>`:`<span class="chip neww">Push</span>`;
+  const shortTxt=r=>r.shortIn.length?r.shortIn.slice(0,3).map(x=>`${esc(x.city)} (${x.st>0?Math.round(x.cover)+" d":"out of stock"})`).join(", ")+(r.shortIn.length>3?` +${r.shortIn.length-3}`:""):"";
+  const skuTable=(rs,withCity)=>`<table class="sub"><thead><tr>${withCity?'<th class="l">City</th>':""}<th class="l">SKU</th><th class="l">Category</th><th>Stock</th><th>Sold (${days} d)</th><th>DRR</th><th>Days of cover</th><th>Excess units</th><th>Excess value</th><th class="l">Do this</th><th class="l">Short in</th></tr></thead><tbody>${rs.map(r=>`<tr><td class="${withCity?"l":"n"}">${withCity?esc(r.city):esc(r.name)}</td>${withCity?`<td class="n">${esc(r.name)}</td>`:""}<td class="l"><span class="tag">${esc(r.cat)}</span></td><td>${num(r.st)}</td><td>${num(r.sold)}</td><td>${r.drr?r.drr.toFixed(1):"0"}</td><td class="${covCls(r.cover,r.st)}">${r.st>0?covTxt(r.cover):"out of stock"}</td><td>${num(r.excess)}</td><td>${inr(r.ev)}</td><td class="l" style="white-space:normal;min-width:220px">${actChip(r.action)} ${r.action&&r.action!=="OK"?esc(r.action.replace(/^[^:]+: /,"")):""}</td><td class="l" style="white-space:normal">${shortTxt(r)}</td></tr>`).join("")}</tbody></table>`;
+  let csv;
+  const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  if(CS.view==="list"){
+    const L=inScope.filter(r=>r.excess>0).sort((a,b)=>b.ev-a.ev||b.excess-a.excess).slice(0,800);
+    $("csTable").innerHTML=L.length?skuTable(L,true):`<div class="note">No city holds more than ${T} days of cover for any SKU here.</div>`;
+    csv=L;
+  }else{
+    cities.sort((a,b)=>b.ev-a.ev||b.dead-a.dead||b.st-a.st);
+    $("csTable").innerHTML=`<table><thead><tr><th class="l">City</th><th>Stock</th><th>Stock value</th><th>Sold (${days} d)</th><th>DRR</th><th>Days of cover</th><th>Excess units</th><th>Excess value</th><th>Dead stock</th><th>SKUs to act on</th></tr></thead><tbody>${cities.map(o=>`<tr><td class="l"><button type="button" class="linkbtn" data-ck="${esc(o.ck)}" aria-expanded="${CS_EXP.has(o.ck)}">${CS_EXP.has(o.ck)?"▾":"▸"} ${esc(o.city)}</button></td><td>${num(o.st)}</td><td>${inr(o.sv)}</td><td>${num(o.sold)}</td><td>${o.drr.toFixed(1)}</td><td class="${covCls(o.cover,o.st)}">${o.st>0?covTxt(o.cover):"no stock"}</td><td>${num(o.ex)}</td><td>${inr(o.ev)}</td><td>${o.dead?num(o.dead):"0"}</td><td>${o.nx}</td></tr>${CS_EXP.has(o.ck)?`<tr class="subrow"><td colspan="10">${skuTable(o.rows.filter(r=>r.st>0||r.sold>0).sort((a,b)=>b.ev-a.ev||b.excess-a.excess||b.st-a.st),false)}</td></tr>`:""}`).join("")}</tbody></table>`;
+    $("csTable").querySelectorAll("button[data-ck]").forEach(b=>b.onclick=()=>{const k=b.dataset.ck;CS_EXP.has(k)?CS_EXP.delete(k):CS_EXP.add(k);drawCs()});
+    csv=inScope.filter(r=>r.st>0||r.sold>0).sort((a,b)=>a.city.localeCompare(b.city)||b.ev-a.ev);
+  }
+  window.__csCsv=()=>"﻿"+["City,SKU ID,SKU,Category,Stock,Sold in window,DRR,Days of cover,Excess units,Excess value (LP),Stock value (LP),Status,Do this,Short in"].concat(csv.map(r=>[qq(r.city),qq(r.sku),qq(r.name),qq(r.cat),r.st,r.sold,r.drr.toFixed(2),r.cover==null?"":r.cover.toFixed(1),Math.round(r.excess),Math.round(r.ev),Math.round(r.sv),qq(r.st<=0?"Out of stock":r.dead?"Dead stock":r.cover>3*T?"Heavy":r.cover>T?"Push":"OK"),qq(r.action),qq(r.shortIn.map(x=>`${x.city} (${x.st>0?Math.round(x.cover)+" d":"out of stock"})`).join("; "))].join(","))).join("\n");
+}
 function drawInv(){
+  drawCs();
   const A=analyze(),c=C();
   if(!$("invDate").value)$("invDate").value=new Date().toISOString().slice(0,10);
   fillCatSelect($("invCat"),IV.cat);$("invQ").value=IV.q;$("invStat").value=IV.stat;$("invLst").value=IV.lst;
@@ -2338,6 +2420,10 @@ $("poTo").onchange=e=>{PO.to=e.target.value;drawPo()};
 $("poLoc").onchange=e=>{PO.loc=e.target.value;drawPo()};
 $("poQ").oninput=e=>{PO.q=e.target.value;drawPo()};
 $("poStat").onchange=e=>{PO.stat=e.target.value;drawPo()};
+[["csWin","win"],["csCat","cat"],["csView","view"]].forEach(([id,k])=>$(id).onchange=e=>{CS[k]=e.target.value;csSave();drawCs()});
+$("csCover").onchange=e=>{const v=Math.round(+e.target.value);if(v>=3&&v<=180){CS.cover=v;csSave()}drawCs()};
+$("csQ").oninput=debounce(e=>{CS.q=e.target.value;csSave();drawCs()},250);
+$("csDl").onclick=()=>{if(window.__csCsv)dlCsv(window.__csCsv(),`Zepto_city_stock_vs_sales_${CS.view}_${new Date().toISOString().slice(0,10)}.csv`)};
 $("poVert").onchange=e=>{PO.vert=e.target.value;try{localStorage.setItem("zpovert",PO.vert)}catch(x){}drawPo()};
 [["fbLevel","level"],["fbBasis","basis"],["fbSort","sort"]].forEach(([id,k])=>$(id).onchange=e=>{FB[k]=e.target.value;if(k==="level")FB_EXP.clear();fbSave();drawPo()});
 $("fbQ").oninput=debounce(e=>{FB.q=e.target.value;fbSave();drawPo()},250);

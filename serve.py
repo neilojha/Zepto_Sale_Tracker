@@ -119,6 +119,19 @@ def sku_cities(sku, a_from, a_to, b_from, b_to):
     return dict(sku=sku, cities=sorted(out.values(), key=lambda o: o["city"]), nA=span(a_from, a_to), nB=span(b_from, b_to))
 
 
+def city_sales(lo, hi):
+    """Units and GMV by SKU and city between lo and hi (YYYY-MM-DD, inclusive), for city stock against city sales on the
+    Inventory tab. rows: [sku_id, city, units, gmv]; days: how many uploaded sales days fall in the window."""
+    f, m, names, rows, deleted = active()
+    lo, hi = sorted((pd.Timestamp(lo), pd.Timestamp(hi)))
+    d = rows[(rows.dt >= lo) & (rows.dt <= hi)]
+    g = d.groupby(["SKU ID", "City"], as_index=False).agg(q=("Quantity", "sum"), v=("GMV", "sum"))
+    g = g[(g.q > 0) | (g.v > 0)]
+    days = sum(1 for x in f.days if lo <= pd.Timestamp(x) <= hi)
+    return dict(rows=[[r["SKU ID"], r.City, int(r.q), round(float(r.v), 2)] for _, r in g.iterrows()], days=days,
+                first=lo.strftime("%Y-%m-%d"), last=hi.strftime("%Y-%m-%d"))
+
+
 def export_report(kind, f, t):
     """Sales report for [f, t] (YYYY-MM-DD). kind: 'lines' (CSV, one row per date x SKU x city) or 'xlsx' (several sheets)."""
     d = active()[3]
@@ -358,7 +371,8 @@ ADS_ALIASES = {"date": ["date", "day", "reportdate", "adsdate"], "sku_id": SKU_N
                "orders": ["orders", "orderssku", "adorders"], "atc": ["atc", "addtocart"], "status": ["status", "campaignstatus"]}
 INV_ALIASES = {"date": ["snapshotdate", "date", "asof", "asofdate", "reportdate"], "sku_id": SKU_NAMES, "product_name": ["productname", "skuname", "name", "product", "itemname"],
                "location": ["location", "city", "cityname", "store", "darkstore", "warehouse", "fcname", "facility"],
-               "stock": ["sellablestock", "sellable", "stock", "soh", "qoh", "availablestock", "availableunits", "quantity", "inventory"],
+               "stock": ["sellablestock", "sellable", "stock", "soh", "qoh", "availablestock", "availableunits", "quantity", "inventory",
+                         "units"],   # Zepto's city inventory report: City, SKU Code, Units
                "inbound": ["inboundunits", "inbound", "intransit", "incoming"]}
 FIELD_LABEL = {"date": "Date", "sku_id": "SKU ID", "spend": "Ad Spend", "sales": "Attributed Sales", "stock": "Sellable Stock",
                "po_number": "PO No. / PO Code", "qty": "Qty", "grn_qty": "GRN Quantity", "grn_date": "GRN Date", "product_name": "Product Name", "status": "Status"}
@@ -1130,6 +1144,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 for k in ("af", "at", "bf", "bt"):
                     datetime.date.fromisoformat(g(k))           # missing or bad dates answer 400 below
                 return self._json(sku_cities(g("sku"), g("af"), g("at"), g("bf"), g("bt")))
+            if route == "/api/citysales":
+                g = lambda k: q.get(k, [""])[0].strip()
+                for k in ("from", "to"):
+                    datetime.date.fromisoformat(g(k))           # missing or bad dates answer 400 below
+                return self._json(city_sales(g("from"), g("to")))
             if route == "/api/template":
                 return self._file(*template("inventory" if q.get("kind", ["ads"])[0] == "inventory" else "ads"))
             if route == "/api/listing/export":
