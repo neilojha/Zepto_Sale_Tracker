@@ -188,7 +188,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <button role="tab" data-tab="ct" aria-selected="false">Control Tower</button>
   <button role="tab" data-tab="growth" aria-selected="false">Growth</button>
   <button role="tab" data-tab="skus" aria-selected="false">SKUs</button>
-  <button role="tab" data-tab="cat" aria-selected="false">Categories</button>
+  <button role="tab" data-tab="stock" aria-selected="false">Stock report</button>
   <button role="tab" data-tab="trend" aria-selected="false">Trend</button>
   <button role="tab" data-tab="bau" aria-selected="false">BAU vs Sale</button>
   <button role="tab" data-tab="sale" aria-selected="false">Sale</button>
@@ -416,20 +416,22 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   </div>
 </div>
 
-<div class="tab" id="t-cat" hidden>
-  <div class="tool"><span>Period A</span><input type="date" id="caFrom" aria-label="Period A from"><span>to</span><input type="date" id="caTo" aria-label="Period A to">
-    <span>compared with period B</span><input type="date" id="cbFrom" aria-label="Period B from"><span>to</span><input type="date" id="cbTo" aria-label="Period B to"></div>
-  <div class="tool" style="margin-top:8px"><span>Quick pick</span><div class="chips" id="catPresets"><button type="button" data-k="7">Last 7 vs previous 7</button><button type="button" data-k="14">Last 14 vs previous 14</button><button type="button" data-k="30">Last 30 vs previous 30</button></div>
-    <span>Sort by</span><select id="selCatSort" aria-label="Sort categories"><option value="change">biggest change</option><option value="growth">growth %</option><option value="size">size</option></select>
-    <button class="btn" id="dlCat" type="button">Download (CSV)</button></div>
-  <div class="note" id="catNote" style="margin-top:10px"></div>
-  <div class="kpis" id="catKpis"></div>
+<div class="tab" id="t-stock" hidden>
+  <div class="tool" style="margin-top:16px"><span>City</span>
+    <select id="stCityAdd" aria-label="Add a city"></select>
+    <div class="chips" id="stCities"></div>
+    <button class="btn" id="stCityClear" type="button" hidden>All cities</button></div>
+  <div class="tool" style="margin-top:8px">
+    <label>DRR from <select id="stWin" aria-label="Days of sales for DRR"><option value="7">last 7 days</option><option value="14">last 14 days</option><option value="30">last 30 days</option></select></label>
+    <select id="stCat" aria-label="Category"></select>
+    <select id="stStat" aria-label="Stock status"><option value="">All SKUs</option><option value="oos">Out of stock, still selling</option><option value="low">Low cover</option><option value="ok">OK</option><option value="high">High cover (over 30 days)</option><option value="nosale">Stock but no sales</option></select>
+    <input type="search" id="stQ" placeholder="Search SKU" aria-label="Search SKU">
+    <button class="btn" id="stDl" type="button">Download (CSV)</button></div>
+  <div class="kpis" id="stKpis"></div>
+  <div class="note" id="stNote" style="margin-top:10px"></div>
   <div class="grid">
-    <section class="wide"><h2>Growth and degrowth by category</h2><div class="note" id="catGrowthNote"></div><div class="chart tall"><canvas id="cCatGrowth" role="img" aria-label="Growth percentage by category"></canvas></div></section>
-    <section><h2>Before against selected dates</h2><div class="note" id="catCmpNote"></div><div class="chart"><canvas id="cCatCmp" role="img" aria-label="Per day value by category, before and selected"></canvas></div></section>
-    <section><h2>Trend by category</h2><div class="note">7-day average per day for the six biggest categories, across all uploaded days.</div><div class="chart"><canvas id="cCatTrend" role="img" aria-label="Category trends"></canvas></div></section>
-    <section class="wide"><h2>Inside a category</h2><div class="tool" style="margin:0 0 6px"><span>Category</span><select id="selCatDrill" aria-label="Category to drill into"></select></div><div class="note" id="catSkuNote"></div><div class="chart tall"><canvas id="cCatSku" role="img" aria-label="SKU change inside the category"></canvas></div></section>
-    <section class="wide"><h2>All categories</h2><div class="tscroll" id="catTable"></div></section>
+    <section class="wide"><h2 id="stSkuH">Stock by SKU</h2><div class="tscroll" id="stSku"></div></section>
+    <section class="wide"><h2>Stock by city</h2><div class="note">Click a city to add it to the filter above.</div><div class="tscroll" id="stCity" style="margin-top:6px"></div></section>
   </div>
 </div>
 
@@ -666,10 +668,11 @@ function draw(){
   document.querySelectorAll(".basis button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.b===BASIS));
   $("basisNote").textContent=basisNote();
   const growthTab=GTABS.includes(TAB);
-  $("filter").hidden=growthTab;$("ctBar").hidden=!growthTab;document.querySelector(".basis").hidden=growthTab;$("basisNote").hidden=growthTab;
+  const ownDates=growthTab||TAB==="stock";   // the Stock report picks its own DRR window, so the date filter and value basis do not apply
+  $("filter").hidden=ownDates;$("ctBar").hidden=!growthTab;document.querySelector(".basis").hidden=ownDates;$("basisNote").hidden=ownDates;
   if(growthTab)syncBar();
   $("dataStatus").innerHTML=statusLine();
-  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,cat:drawCat,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,po:drawPo,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
+  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,stock:drawStock,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,po:drawPo,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
   $("foot").textContent=`Source: Zepto SALES_OVERVIEW uploads, ${lbl(0)} to ${lbl(T-1)} 2026 (${T} of ${RAW.days.length} uploaded days), ${DATA.skus.length} SKUs, ${DATA.cities.length} cities. July and August monthly units come from the Zepto Sales Tracker workbook (${histIds.size} SKUs). LP and SP from data/master_prices.csv.`;
 }
 function statusLine(){
@@ -938,7 +941,7 @@ function loadPeriods(){
   if(!PA){try{const p=JSON.parse(localStorage.getItem("zcmp"));if(p){PRESET=p.preset||0;PA=p.a;PB=p.b}}catch(e){}}
   if(PRESET||!PA||!PB){const p=presetPeriods(PRESET||7);PA=p.a;PB=p.b}
 }
-function setPeriods(a,z,preset){PA=a;PB=z;PRESET=preset||0;try{localStorage.setItem("zcmp",JSON.stringify({a,b:z,preset:PRESET}))}catch(e){}if(TAB==="cat")drawCat();else drawAllTable()}
+function setPeriods(a,z,preset){PA=a;PB=z;PRESET=preset||0;try{localStorage.setItem("zcmp",JSON.stringify({a,b:z,preset:PRESET}))}catch(e){}drawAllTable()}
 const TSORTS={growth_desc:{k:"gPct",d:-1},growth_asc:{k:"gPct",d:1},gain:{k:"gAbs",d:-1},drop:{k:"gAbs",d:1},qty_gain:{k:"qD",d:-1},qty_drop:{k:"qD",d:1},qty_now:{k:"qA",d:-1},drr_now:{k:"dA",d:-1},drr_before:{k:"dB",d:-1},qty_before:{k:"qB",d:-1},name:{k:"name",d:1}};
 function statusOf(sPD,cPD,units){
   if(sPD<=0&&cPD<=0)return"none";
@@ -1331,66 +1334,6 @@ async function mapUpload(file){
       }catch(e){box.innerHTML=`<div class="note" style="color:var(--bad)">Could not apply: ${esc(e.message)}</div>`}
     };
   }catch(e){box.innerHTML=`<h2>Could not read the sheet</h2><div class="note" style="color:var(--bad)">${esc(e.message)}</div><button class="btn" id="mapCancel" type="button">Close</button>`;$("mapCancel").onclick=()=>{box.hidden=true;PENDING=null}}
-}
-
-/* ---------- categories: two date ranges compared, category by category ---------- */
-let CATSORT="change",CATDRILL="";
-function drawCat(){
-  loadPeriods();
-  const lim=[RAW.days[0],RAW.days[RAW.days.length-1]];
-  [["caFrom",PA[0]],["caTo",PA[1]],["cbFrom",PB[0]],["cbTo",PB[1]]].forEach(([id,v])=>{$(id).min=lim[0];$(id).max=lim[1];$(id).value=v});
-  document.querySelectorAll("#catPresets button").forEach(b=>b.setAttribute("aria-pressed",String(PRESET===+b.dataset.k)));
-  $("selCatSort").value=CATSORT;
-  const c=C(),n=RAW.days.length,ia=idxIn(PA[0],PA[1]),ib=idxIn(PB[0],PB[1]),nA=ia.length,nB=ib.length;
-  const empty=()=>{["catKpis","catTable"].forEach(i=>$(i).innerHTML="");["catGrowthNote","catCmpNote","catSkuNote"].forEach(i=>$(i).textContent="")};
-  if(!nA||!nB){$("catNote").textContent="Pick dates inside your uploaded days for both periods.";empty();return}
-  const rt=r=>`${lblR(r[0])}${r.length>1?" to "+lblR(r[r.length-1]):""}`;
-  $("catNote").textContent=`Period A: ${rt(ia)} (${nA} day${nA>1?"s":""}) against period B: ${rt(ib)} (${nB} day${nB>1?"s":""}). Sales follow the Qty, LP, SP and GMV buttons at the top. Quantities and DRR (units per day) are always units. Growth compares per day averages, so periods of different length are fair.`;
-  const by={};
-  RAW.skus.forEach(s=>{
-    const v=rawVal(s),sA=ia.reduce((x,i)=>x+v[i],0),sB=ib.reduce((x,i)=>x+v[i],0),qA=ia.reduce((x,i)=>x+s.q[i],0),qB=ib.reduce((x,i)=>x+s.q[i],0);
-    const o=by[s.cat]??={cat:s.cat,sA:0,sB:0,qA:0,qB:0,sold:0,daily:Array(n).fill(0),skus:[]};
-    o.sA+=sA;o.sB+=sB;o.qA+=qA;o.qB+=qB;if(qA>0||sA>0)o.sold++;v.forEach((x,i)=>o.daily[i]+=x);
-    if(sA>0||sB>0)o.skus.push({name:s.name,sPD:sA/nA,cPD:sB/nB,extra:(sA/nA-sB/nB)*nA});
-  });
-  const fin=o=>{const sPD=o.sA/nA,cPD=o.sB/nB;return{...o,sPD,cPD,pct:cPD>0?(sPD-cPD)/cPD*100:null,isNew:cPD<=0&&sPD>0,extra:(sPD-cPD)*nA,dA:o.qA/nA,dB:o.qB/nB,qD:o.qA-o.qB}};
-  let rows=Object.values(by).filter(o=>o.sA>0||o.sB>0||o.qA>0||o.qB>0).map(fin);
-  const totSel=rows.reduce((a,r)=>a+r.sPD,0),totCmp=rows.reduce((a,r)=>a+r.cPD,0);
-  rows.forEach(r=>{r.share=totSel?r.sPD/totSel*100:0;r.shareB=totCmp?r.cPD/totCmp*100:0;r.up=[...r.skus].sort((a,b)=>b.extra-a.extra)[0];r.down=[...r.skus].sort((a,b)=>a.extra-b.extra)[0]});
-  rows.sort({change:(a,b)=>b.extra-a.extra,growth:(a,b)=>(b.isNew?1e9:b.pct??-1e9)-(a.isNew?1e9:a.pct??-1e9),size:(a,b)=>b.sPD-a.sPD}[CATSORT]);
-  const grp=(label,pred)=>{const g=rows.filter(r=>pred(r.cat));if(!g.length)return null;const o={cat:label,sA:0,sB:0,qA:0,qB:0,sold:0,skus:[]};g.forEach(r=>{o.sA+=r.sA;o.sB+=r.sB;o.qA+=r.qA;o.qB+=r.qB;o.sold+=r.sold});const f=fin(o);f.share=totSel?f.sPD/totSel*100:0;f.shareB=totCmp?f.cPD/totCmp*100:0;return f};
-  const groups=[grp("Plant (all)",isPlant),grp("Non-plant (all)",x=>!isPlant(x))].filter(Boolean);
-  const growing=rows.filter(r=>r.extra>0).length,best=[...rows].sort((a,b)=>b.extra-a.extra)[0],worst=[...rows].sort((a,b)=>a.extra-b.extra)[0],big=[...rows].sort((a,b)=>b.sPD-a.sPD)[0];
-  const sg=x=>(x>=0?"+":"−")+fv(Math.abs(x)),sgn=x=>`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":x<0?"−":""}${num(Math.abs(x))}</span>`;
-  $("catKpis").innerHTML=
-    kpi("Categories growing",`${growing} of ${rows.length}`,`${rows.length-growing} flat or declining`)+
-    kpi("Biggest gain",best?esc(best.cat):"n/a",best?`${sg(best.extra)} · ${best.isNew?"new":pc(best.pct)}`:"",tone(best&&best.extra))+
-    kpi("Biggest decline",worst&&worst.extra<0?esc(worst.cat):"none",worst&&worst.extra<0?`${sg(worst.extra)} · ${pc(worst.pct)}`:"no category fell",worst&&worst.extra<0?"var(--bad)":"")+
-    kpi("Largest category",big?esc(big.cat):"n/a",big?`${big.share.toFixed(0)}% of period A`:"");
-  $("catGrowthNote").textContent=`Green categories sold more per day in period A than in period B, red sold less. Categories with no sales in period B show in the table as new.`;
-  const gr=rows.filter(r=>r.pct!=null);
-  mk("cCatGrowth",{type:"bar",data:{labels:gr.map(r=>r.cat),datasets:[{data:gr.map(r=>r.pct),backgroundColor:gr.map(r=>r.pct>=0?css("--good"):css("--bad")),borderRadius:4}]},
-    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>pc(x.raw),afterLabel:x=>{const r=gr[x.dataIndex];return `Period B ${fvd(r.cPD)} → period A ${fvd(r.sPD)} per day`}}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:12}}}}}});
-  $("catCmpNote").textContent=`Per day value for each category in period B against period A.`;
-  mk("cCatCmp",{type:"bar",data:{labels:rows.map(r=>r.cat),datasets:[
-    {label:"Period B, per day",data:rows.map(r=>r.cPD),backgroundColor:css("--pre"),borderRadius:3},
-    {label:"Period A, per day",data:rows.map(r=>r.sPD),backgroundColor:c[0],borderRadius:3}]},
-    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+fvd(x.raw)}}},scales:{x:{grid:{display:false},ticks:{maxRotation:40,autoSkip:false}},y:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>fvd(v)}}}}});
-  const topC=[...rows].sort((a,b)=>b.sPD+b.cPD-(a.sPD+a.cPD)).slice(0,6);
-  mk("cCatTrend",{type:"line",data:{labels:RAW.days.map((_,i)=>lblR(i)),datasets:topC.map((o,i)=>({label:o.cat,data:o.daily.map((_,j)=>j<6?null:sum(o.daily,j-6,j)/7),borderColor:c[i],backgroundColor:c[i],borderWidth:2.5,pointRadius:0,tension:.3}))},
-    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+fvd(x.raw)}}},scales:{x:xPlain(),y:yMoney()}}});
-  const sel=$("selCatDrill");sel.innerHTML=rows.map(r=>`<option value="${esc(r.cat)}">${esc(r.cat)}</option>`).join("");
-  if(!rows.some(r=>r.cat===CATDRILL))CATDRILL=[...rows].sort((a,b)=>b.sPD-a.sPD)[0].cat;
-  sel.value=CATDRILL;
-  const dr=rows.find(r=>r.cat===CATDRILL),sk=[...dr.skus].sort((a,b)=>b.extra-a.extra),pick=[...sk.filter(x=>x.extra>0).slice(0,10),...sk.filter(x=>x.extra<0).slice(-10)];
-  $("catSkuNote").textContent=`${dr.cat}: change in total value over period A for each SKU, against period B. ${dr.skus.length} SKUs sold in this category.`;
-  mk("cCatSku",{type:"bar",data:{labels:pick.map(x=>x.name.length>38?x.name.slice(0,37)+"…":x.name),datasets:[{data:pick.map(x=>x.extra),backgroundColor:pick.map(x=>x.extra>=0?css("--good"):css("--bad")),borderRadius:3}]},
-    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>sg(x.raw),afterLabel:x=>`Period B ${fvd(pick[x.dataIndex].cPD)} → period A ${fvd(pick[x.dataIndex].sPD)} per day`}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>fv(v)}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:11}}}}}});
-  const nm=x=>x?`${esc(x.name.length>30?x.name.slice(0,29)+"…":x.name)} <span class="${cc(x.extra)}">${sg(x.extra)}</span>`:"n/a";
-  const tr=(r,isGrp)=>`<tr${isGrp?' class="tot"':""}><td class="l"><b>${esc(r.cat)}</b></td><td>${r.sold}</td><td>${drr(r.dB)}</td><td>${drr(r.dA)}</td><td>${num(r.qB)}</td><td>${num(r.qA)}</td><td>${sgn(r.qD)}</td><td>${fv(r.sB)}</td><td>${fv(r.sA)}</td><td>${r.isNew?'<span class="chg pos">new</span>':r.pct==null?"n/a":chgHtml(r.pct)}</td><td class="${cc(r.extra)}">${sg(r.extra)}</td><td>${r.shareB.toFixed(1)}%</td><td>${r.share.toFixed(1)}%</td><td class="l n">${isGrp?"":r.up&&r.up.extra>0?nm(r.up):"none"}</td><td class="l n">${isGrp?"":r.down&&r.down.extra<0?nm(r.down):"none"}</td></tr>`;
-  $("catTable").innerHTML=`<table><thead><tr><th class="l">Category</th><th>SKUs sold</th><th>DRR before</th><th>DRR now</th><th>Qty before</th><th>Qty now</th><th>Qty delta</th><th>Sales before</th><th>Sales now</th><th>Growth</th><th>Change over ${nA} day${nA>1?"s":""}</th><th>Share before</th><th>Share now</th><th class="l">Biggest gainer</th><th class="l">Biggest decliner</th></tr></thead><tbody>${groups.map(g=>tr(g,true)).join("")}${rows.map(r=>tr(r,false)).join("")}</tbody></table>`;
-  window.__catCsv=()=>{const q=v=>`"${String(v).replace(/"/g,'""')}"`;
-    return"﻿"+["Category,SKUs sold,DRR before,DRR now,Qty before,Qty now,Qty delta,Sales before,Sales now,Growth %,Change over period A,Share before %,Share now %",...[...groups,...rows].map(r=>[q(r.cat),r.sold,r.dB.toFixed(2),r.dA.toFixed(2),r.qB,r.qA,r.qD,r.sB.toFixed(2),r.sA.toFixed(2),r.isNew?"new":r.pct==null?"":r.pct.toFixed(1),r.extra.toFixed(0),r.shareB.toFixed(1),r.share.toFixed(1)].join(","))].join("\n")};
 }
 
 /* ---------- trend: qty or sales over time for any mix of SKUs and categories ---------- */
@@ -2217,6 +2160,84 @@ async function drawCs(){
   }
   window.__csCsv=()=>"﻿"+["City,SKU ID,SKU,Category,Stock,Sold in window,DRR,Days of cover,Excess units,Excess value (LP),Stock value (LP),Status,Do this,Short in"].concat(csv.map(r=>[qq(r.city),qq(r.sku),qq(r.name),qq(r.cat),r.st,r.sold,r.drr.toFixed(2),r.cover==null?"":r.cover.toFixed(1),Math.round(r.excess),Math.round(r.ev),Math.round(r.sv),qq(r.st<=0?"Out of stock":r.dead?"Dead stock":r.cover>3*T?"Heavy":r.cover>T?"Push":"OK"),qq(r.action),qq(r.shortIn.map(x=>`${x.city} (${x.st>0?Math.round(x.cover)+" d":"out of stock"})`).join("; "))].join(","))).join("\n");
 }
+/* ---------- Stock report: SKU stock, DRR and days of cover, for all cities or the cities picked ----------
+   Stock from the latest inventory snapshot (by city); DRR from the same cities' sales over the last 7/14/30 sales days. */
+let ST={cities:[],win:"14",cat:"",stat:"",q:"",k:"cover",d:1};
+try{const p=JSON.parse(localStorage.getItem("zst"));if(p)ST={...ST,...p}}catch(e){}
+if(!Array.isArray(ST.cities))ST.cities=[];if(!["7","14","30"].includes(ST.win))ST.win="14";if(ST.d!==1&&ST.d!==-1)ST.d=1;
+["cat","stat","q","k"].forEach(k=>{if(typeof ST[k]!=="string")ST[k]=k==="k"?"cover":""});
+const stSave=()=>{try{localStorage.setItem("zst",JSON.stringify(ST))}catch(e){}};
+const ST_EXP=new Set();
+const ST_HIGH=30;
+function stStatus(o){const low=CT.cover||7;
+  return o.st<=0?(o.sold>0?"oos":"none"):o.drr===0?"nosale":o.cover<low?"low":o.cover>ST_HIGH?"high":"ok"}
+const ST_LBL={oos:["Out of stock","slip"],low:["Low cover","slip"],ok:["OK","rise"],high:["High cover","neww"],nosale:["No sales","flat"],none:["",""]};
+async function drawStock(){
+  fillCatSelect($("stCat"),ST.cat);$("stWin").value=ST.win;$("stStat").value=ST.stat;$("stQ").value=ST.q;
+  $("stStat").options[2].textContent=`Low cover (under ${CT.cover||7} days)`;
+  if(keepSel("stCat",ST,"cat"))stSave();
+  const empty=msg=>{["stKpis","stSku","stCity"].forEach(i=>$(i).innerHTML="");$("stNote").textContent=msg;$("stCities").innerHTML="";$("stCityAdd").innerHTML=""};
+  if(!GROW.invLatest||!GROW.invLatest.length)return empty("No inventory snapshot yet. Upload Zepto's inventory report (City, SKU Code, Units) on the Inventory tab.");
+  let sales;
+  try{sales=await csLoad(ST.win)}catch(e){return empty("Could not load city sales: "+e.message)}
+  const days=Math.max(1,sales.days||+ST.win),sk={};RAW.skus.forEach(s=>sk[s.id]=s);
+  // every SKU x city with its stock and sales
+  const nameOf={},M={},row=(sku,ck)=>M[sku+"|"+ck]??={sku,ck,st:0,sold:0};
+  GROW.invLatest.forEach(([sku,loc,st])=>{const ck=cityKey(loc);if(!nameOf[ck])nameOf[ck]=loc;row(sku,ck).st+=st});
+  sales.rows.forEach(([sku,city,q])=>{const ck=cityKey(city);nameOf[ck]=city;row(sku,ck).sold+=q});
+  const all=Object.values(M).map(o=>({...o,city:nameOf[o.ck]||o.ck}));
+  // cities: picker sorted by stock, chips for the chosen ones
+  const cityTot={};all.forEach(o=>{const c=cityTot[o.ck]??={ck:o.ck,city:o.city,st:0};c.st+=o.st});
+  const cityList=Object.values(cityTot).sort((a,b)=>b.st-a.st);
+  ST.cities=ST.cities.filter(k=>cityTot[k]);
+  $("stCityAdd").innerHTML=`<option value="">${ST.cities.length?"Add another city…":"All cities: pick one to filter…"}</option>`+cityList.filter(c=>!ST.cities.includes(c.ck)).map(c=>`<option value="${esc(c.ck)}">${esc(c.city)} (${num(c.st)} units)</option>`).join("");
+  $("stCities").innerHTML=ST.cities.map(k=>`<span class="sel">${esc(cityTot[k].city)}<button type="button" data-ck="${esc(k)}" aria-label="Remove ${esc(cityTot[k].city)}">×</button></span>`).join("");
+  $("stCities").querySelectorAll("button").forEach(b=>b.onclick=()=>{ST.cities=ST.cities.filter(x=>x!==b.dataset.ck);stSave();drawStock()});
+  $("stCityClear").hidden=!ST.cities.length;
+  const inCity=ST.cities.length?new Set(ST.cities):null,q=ST.q.trim().toLowerCase();
+  const scoped=all.filter(o=>!inCity||inCity.has(o.ck));
+  // by SKU, summed over the cities in scope
+  const K={};scoped.forEach(o=>{const s=sk[o.sku]||{},r=K[o.sku]??={sku:o.sku,name:s.name||o.sku,cat:s.cat||"Unmapped",lp:s.lp||0,st:0,sold:0,lines:[]};r.st+=o.st;r.sold+=o.sold;r.lines.push(o)});
+  let skus=Object.values(K).map(r=>{const drr=r.sold/days;return{...r,drr,cover:drr>0?r.st/drr:null,sv:r.st*r.lp}}).map(r=>({...r,ss:stStatus(r)})).filter(r=>r.ss!=="none");
+  skus=skus.filter(r=>catMatch(r.cat,ST.cat)&&(!q||r.name.toLowerCase().includes(q)||r.sku.toLowerCase().includes(q)));
+  const shownSkus=ST.stat?skus.filter(r=>r.ss===ST.stat):skus;
+  const sortVal=(r,k)=>k==="cover"?(r.cover==null?(r.st>0?1e9:-1):r.cover):r[k];
+  shownSkus.sort((a,b)=>{const x=sortVal(a,ST.k),y=sortVal(b,ST.k);const c=typeof x==="string"?x.localeCompare(y):(x-y);return c*ST.d||b.sold-a.sold||a.name.localeCompare(b.name)});
+  // KPIs over the SKUs in scope (category and search applied, status not)
+  const S=f=>skus.reduce((t,r)=>t+f(r),0),tst=S(r=>r.st),tsold=S(r=>r.sold),tdrr=tsold/days,cnt=s=>skus.filter(r=>r.ss===s).length;
+  const where=ST.cities.length?ST.cities.map(k=>cityTot[k].city).join(", "):`all ${cityList.length} cities`;
+  const latest=GROW.invDates[GROW.invDates.length-1],end=sales.last||RAW.days[RAW.days.length-1],from=sales.first||addDays(end,-(+ST.win-1));
+  $("stKpis").innerHTML=kpi("Stock on hand",num(tst)+" units",`${inr(S(r=>r.sv))} at LP · ${skus.filter(r=>r.st>0).length} SKUs in stock`)+
+    kpi("Sold",num(tsold)+" units",`${days} sales days, ${fd(from)} – ${fd(end)}`)+
+    kpi("DRR",tdrr.toFixed(1),"units per day")+
+    kpi("Days of cover",tdrr>0?Math.round(tst/tdrr)+" days":"n/a","stock ÷ DRR")+
+    kpi("Out of stock",String(cnt("oos")),"SKUs selling here with no stock",cnt("oos")?"var(--bad)":"")+
+    kpi("Low cover",String(cnt("low")),`under ${CT.cover||7} days`,cnt("low")?"var(--bad)":"")+
+    kpi("High cover",String(cnt("high")+cnt("nosale")),`${cnt("high")} over ${ST_HIGH} days · ${cnt("nosale")} with no sales`);
+  $("stNote").textContent=`Showing ${where}. Stock is the ${fd(latest)} inventory snapshot; DRR is units sold per day over the last ${days} sales days (${fd(from)} – ${fd(end)}) in the same cities; days of cover is stock ÷ DRR. Values are at landing price (LP).`;
+  $("stSkuH").textContent=ST.cities.length===1?`Stock by SKU in ${cityTot[ST.cities[0]].city}`:ST.cities.length?`Stock by SKU in ${ST.cities.length} cities`:"Stock by SKU, all cities";
+  const covTxt=r=>r.st<=0?"0":r.cover==null?"no sales":r.cover>=999?"999+ d":Math.round(r.cover)+" d";
+  const covCls=r=>r.ss==="oos"||r.ss==="low"?"neg":r.ss==="ok"?"pos":"";
+  const chip=s=>ST_LBL[s][0]?`<span class="chip ${ST_LBL[s][1]}">${ST_LBL[s][0]}</span>`:"";
+  const cols=[["name","SKU",1],["cat","Category",1],["st","Stock"],["sold",`Sold (${days} d)`],["drr","DRR"],["cover","Days of cover"],["sv","Stock value"],["ss","Status",1]];
+  const sub=r=>{const ls=r.lines.map(o=>{const drr=o.sold/days;return{...o,drr,cover:drr>0?o.st/drr:null}}).map(o=>({...o,ss:stStatus(o)})).filter(o=>o.ss!=="none").sort((a,b)=>b.st-a.st||b.sold-a.sold);
+    return`<table class="sub"><thead><tr><th class="l">City</th><th>Stock</th><th>Sold (${days} d)</th><th>DRR</th><th>Days of cover</th><th class="l">Status</th></tr></thead><tbody>${ls.map(o=>`<tr><td class="l">${esc(o.city)}</td><td>${num(o.st)}</td><td>${num(o.sold)}</td><td>${o.drr.toFixed(1)}</td><td class="${covCls(o)}">${covTxt(o)}</td><td class="l">${chip(o.ss)}</td></tr>`).join("")}</tbody></table>`};
+  const cap=shownSkus.slice(0,500);
+  $("stSku").innerHTML=shownSkus.length?`<table><thead><tr>${cols.map(c=>`<th class="${c[2]?"l":""}" data-k="${c[0]}" tabindex="0" style="cursor:pointer" aria-sort="${ST.k===c[0]?(ST.d>0?"ascending":"descending"):"none"}">${c[1]}${ST.k===c[0]?(ST.d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${cap.map(r=>`<tr><td class="n"><button type="button" class="linkbtn" data-sku="${esc(r.sku)}" aria-expanded="${ST_EXP.has(r.sku)}" title="Show this SKU city by city">${ST_EXP.has(r.sku)?"▾":"▸"} ${esc(r.name)}</button></td><td class="l"><span class="tag">${esc(r.cat)}</span></td><td>${num(r.st)}</td><td>${num(r.sold)}</td><td>${r.drr.toFixed(1)}</td><td class="${covCls(r)}">${covTxt(r)}</td><td>${inr(r.sv)}</td><td class="l">${chip(r.ss)}</td></tr>${ST_EXP.has(r.sku)?`<tr class="subrow"><td colspan="${cols.length}">${sub(r)}</td></tr>`:""}`).join("")}</tbody>
+    <tfoot><tr class="tot"><td class="n">Total, ${shownSkus.length} SKUs</td><td></td><td>${num(shownSkus.reduce((t,r)=>t+r.st,0))}</td><td>${num(shownSkus.reduce((t,r)=>t+r.sold,0))}</td><td>${(shownSkus.reduce((t,r)=>t+r.sold,0)/days).toFixed(1)}</td><td></td><td>${inr(shownSkus.reduce((t,r)=>t+r.sv,0))}</td><td></td></tr></tfoot></table>`:'<div class="note">No SKUs match these filters.</div>';
+  $("stSku").querySelectorAll("button[data-sku]").forEach(b=>b.onclick=()=>{const k=b.dataset.sku;ST_EXP.has(k)?ST_EXP.delete(k):ST_EXP.add(k);drawStock()});
+  $("stSku").querySelectorAll("th[data-k]").forEach(th=>{const go=()=>{const k=th.dataset.k;ST.d=ST.k===k?-ST.d:(k==="name"||k==="cat"||k==="ss"||k==="cover"?1:-1);ST.k=k;stSave();drawStock()};
+    th.onclick=go;th.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}}});
+  // by city, for the SKUs in scope (category and search filters apply)
+  const okSku=new Set(skus.map(r=>r.sku)),CY={};
+  all.filter(o=>okSku.has(o.sku)).forEach(o=>{const c=CY[o.ck]??={ck:o.ck,city:o.city,st:0,sold:0,sv:0,oos:0,low:0,high:0};const drr=o.sold/days,ss=stStatus({...o,drr,cover:drr>0?o.st/drr:null});
+    c.st+=o.st;c.sold+=o.sold;c.sv+=o.st*((sk[o.sku]||{}).lp||0);if(ss==="oos")c.oos++;if(ss==="low")c.low++;if(ss==="high"||ss==="nosale")c.high++});
+  const cities=Object.values(CY).map(c=>({...c,drr:c.sold/days,cover:c.sold>0?c.st/(c.sold/days):null})).sort((a,b)=>(inCity?(inCity.has(b.ck)-inCity.has(a.ck)):0)||b.st-a.st);
+  $("stCity").innerHTML=`<table><thead><tr><th class="l">City</th><th>Stock</th><th>Stock value</th><th>Sold (${days} d)</th><th>DRR</th><th>Days of cover</th><th>Out of stock SKUs</th><th>Low cover SKUs</th><th>High cover SKUs</th></tr></thead><tbody>${cities.map(c=>`<tr${inCity&&inCity.has(c.ck)?' class="chgd"':""}><td class="l"><button type="button" class="linkbtn" data-city="${esc(c.ck)}">${esc(c.city)}</button></td><td>${num(c.st)}</td><td>${inr(c.sv)}</td><td>${num(c.sold)}</td><td>${c.drr.toFixed(1)}</td><td>${c.st<=0?"0":c.cover==null?"no sales":Math.round(c.cover)+" d"}</td><td class="${c.oos?"neg":""}">${c.oos}</td><td class="${c.low?"neg":""}">${c.low}</td><td>${c.high}</td></tr>`).join("")}</tbody></table>`;
+  $("stCity").querySelectorAll("button[data-city]").forEach(b=>b.onclick=()=>{const k=b.dataset.city;if(!ST.cities.includes(k))ST.cities.push(k);stSave();drawStock();$("t-stock").scrollIntoView({behavior:"smooth"})});
+  const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  window.__stCsv=()=>"﻿"+["Cities,SKU ID,SKU,Category,Stock,Sold in window,DRR,Days of cover,Stock value (LP),Status"].concat(shownSkus.map(r=>[qq(where),qq(r.sku),qq(r.name),qq(r.cat),r.st,r.sold,r.drr.toFixed(2),r.cover==null?"":r.cover.toFixed(1),Math.round(r.sv),qq(ST_LBL[r.ss][0])].join(","))).join("\n");
+}
 function drawInv(){
   drawCs();
   const A=analyze(),c=C();
@@ -2368,11 +2389,8 @@ $("ovCatFrom").onchange=$("ovCatTo").onchange=ovCatBox;$("ovCatFrom").onblur=$("
 try{const b=localStorage.getItem("zbasis");if(["lp","sp","gmv"].includes(b))BASIS=b}catch(e){}
 document.querySelectorAll(".basis button").forEach(b=>b.onclick=()=>{BASIS=b.dataset.b;try{localStorage.setItem("zbasis",BASIS)}catch(e){}if(DATA){applyBasis();draw()}});
 $("mapFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)mapUpload(f)};
-$("selCatSort").onchange=e=>{CATSORT=e.target.value;draw()};
-$("selCatDrill").onchange=e=>{CATDRILL=e.target.value;draw()};
-$("dlCat").onclick=()=>{if(!window.__catCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__catCsv()],{type:"text/csv"}));a.download=`Category_growth_${FROM}_to_${TO}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 ["paFrom","paTo","pbFrom","pbTo"].forEach(id=>{$(id).onchange=()=>setPeriods([$("paFrom").value||PA[0],$("paTo").value||PA[1]],[$("pbFrom").value||PB[0],$("pbTo").value||PB[1]],0)});
-document.querySelectorAll("#cmpPresets button,#catPresets button").forEach(b=>b.onclick=()=>{const p=presetPeriods(+b.dataset.k);setPeriods(p.a,p.b,+b.dataset.k)});
+document.querySelectorAll("#cmpPresets button").forEach(b=>b.onclick=()=>{const p=presetPeriods(+b.dataset.k);setPeriods(p.a,p.b,+b.dataset.k)});
 $("tQ").oninput=e=>{TQ=e.target.value;drawAllTable()};
 $("tCat").onchange=e=>{TCAT=e.target.value;drawAllTable()};
 $("tLst").onchange=e=>{TLST=e.target.value;drawAllTable()};
@@ -2381,7 +2399,6 @@ $("tSort").onchange=e=>{SORT={...TSORTS[e.target.value]};drawAllTable()};
 $("adsAll").onchange=e=>{ADSALL=e.target.checked;drawAdsSku(analyze())};
 $("adsSkuDl").onclick=()=>{if(!window.__adsSkuCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__adsSkuCsv()],{type:"text/csv"}));a.download="SKU_sales_stock_ads.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $("dlSkus").onclick=()=>{if(!window.__skuCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__skuCsv()],{type:"text/csv"}));a.download=`SKU_growth_${PA[0]}_${PA[1]}_vs_${PB[0]}_${PB[1]}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
-["caFrom","caTo","cbFrom","cbTo"].forEach(id=>{$(id).onchange=()=>setPeriods([$("caFrom").value||PA[0],$("caTo").value||PA[1]],[$("cbFrom").value||PB[0],$("cbTo").value||PB[1]],0)});
 $("trQ").oninput=trSugg;$("trQ").onfocus=trSugg;
 $("trQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const b=$("trSugg").querySelector("button");if(b)b.click()}else if(e.key==="Escape"){$("trSugg").hidden=true}};
 document.addEventListener("click",e=>{if(!e.target.closest(".picker"))$("trSugg").hidden=true});
@@ -2420,6 +2437,11 @@ $("poTo").onchange=e=>{PO.to=e.target.value;drawPo()};
 $("poLoc").onchange=e=>{PO.loc=e.target.value;drawPo()};
 $("poQ").oninput=e=>{PO.q=e.target.value;drawPo()};
 $("poStat").onchange=e=>{PO.stat=e.target.value;drawPo()};
+$("stCityAdd").onchange=e=>{const k=e.target.value;if(k&&!ST.cities.includes(k))ST.cities.push(k);stSave();drawStock()};
+$("stCityClear").onclick=()=>{ST.cities=[];stSave();drawStock()};
+[["stWin","win"],["stCat","cat"],["stStat","stat"]].forEach(([id,k])=>$(id).onchange=e=>{ST[k]=e.target.value;stSave();drawStock()});
+$("stQ").oninput=debounce(e=>{ST.q=e.target.value;stSave();drawStock()},250);
+$("stDl").onclick=()=>{if(window.__stCsv)dlCsv(window.__stCsv(),`Zepto_stock_report_${ST.cities.length?ST.cities.join("-").replace(/[^a-z0-9-]+/gi,"_"):"all_cities"}_${new Date().toISOString().slice(0,10)}.csv`)};
 [["csWin","win"],["csCat","cat"],["csView","view"]].forEach(([id,k])=>$(id).onchange=e=>{CS[k]=e.target.value;csSave();drawCs()});
 $("csCover").onchange=e=>{const v=Math.round(+e.target.value);if(v>=3&&v<=180){CS.cover=v;csSave()}drawCs()};
 $("csQ").oninput=debounce(e=>{CS.q=e.target.value;csSave();drawCs()},250);
@@ -2496,7 +2518,7 @@ $("selR2").onchange=e=>{R=+e.target.value;draw()};
 $("selK").onchange=e=>{K=+e.target.value;draw()};
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","cat","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
+try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","stock","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
 if(PV)TAB="po";   // a #po= link opens the POs tab on that PO
 document.querySelectorAll(".tab").forEach(e=>e.hidden=e.id!=="t-"+TAB);
 document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===TAB));
