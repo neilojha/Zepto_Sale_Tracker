@@ -22,7 +22,7 @@ STORE = serve.STORE = make_store(ROOT)
 KEY = "sheet_backup"
 TEMPLATE = os.path.join(ROOT, "tools", "sheet_backup.gs")
 SCRIPT = os.path.join(ROOT, "data", "sheet_backup_script.gs")
-URL = re.compile(r"https://script\.google\.com/macros/s/[\w-]+/exec")
+URL = re.compile(r"https://script\.google\.com/(a/macros/[\w.-]+/|macros/)s/[\w-]+/exec")   # also the form for Google Workspace domains
 TEST_TAB = "zz backup test"
 README = ["This sheet is a backup of the Ugaoo x Zepto Sale Tracker. The dashboard writes it; nothing reads it back.",
           "Sales: the sales lines of every uploaded Zepto sales file (lines where a SKU sold, Quantity or GMV above zero). Uploading a file replaces the days it covers.",

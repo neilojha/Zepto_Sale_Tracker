@@ -572,16 +572,16 @@ PO_ALIASES = {"po_number": ["pono", "ponumber", "purchaseorderno", "purchaseorde
               "store_code": ["storecode", "tostorecode", "mhcode", "facilitycode", "warehousecode"],
               "location": ["dellocation", "deliverylocation", "location", "warehouse", "facility"],
               "vendor": ["vendorname", "vendor"],
-              "sku_id": ["sku", "skuid", "productvariantid", "zeptoskuid", "itemid", "productid"],
+              "sku_id": ["skuid", "sku", "productvariantid", "zeptoskuid", "itemid", "productid"],   # "SKU Id" before "SKU" (the name)
               "sku_code": ["skucode", "itemcode"],
-              "ean": ["ean", "barcode"],
-              "product_name": ["skudesc", "skuname", "productname", "itemname", "description"],
+              "ean": ["ean", "barcode", "eanno"],
+              "product_name": ["skudesc", "skuname", "productname", "itemname", "description", "sku"],
               "mrp": ["mrprsp", "mrp"],
-              "landing_cost": ["landingcost", "unitcost", "unitbasecost"],
+              "landing_cost": ["landingcost", "unitcost", "unitbasecost", "costprice"],
               "qty": ["qty", "poqty", "orderedqty", "orderqty", "quantity"],
               "asn_qty": ["asnquantity", "asnqty", "shippedqty", "dispatchedqty"],
               "grn_qty": ["grnquantity", "grnqty", "receivedqty", "receivedquantity"],
-              "amount": ["totalamount", "linevalue", "lineamount"]}
+              "amount": ["totalamount", "linevalue", "lineamount", "totalvalue"]}
 
 
 def _when(series):

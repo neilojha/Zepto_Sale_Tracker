@@ -12,6 +12,11 @@ if errorlevel 1 (
   echo Could not create the task.
   goto :eof
 )
+rem Windows stops or skips a task on battery by default. Allow it to run and keep running on battery.
+powershell -NoProfile -Command "Set-ScheduledTask -TaskName '%TASK%' -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)" >nul
+if errorlevel 1 (
+  echo The task was created, but its battery settings could not be changed.
+)
 echo.
 echo The task "%TASK%" now runs zepto_sync.bat every 20 minutes.
 echo First, one run that looks back 14 days in Gmail:
