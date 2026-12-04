@@ -2484,8 +2484,6 @@ $("cbTo").onchange=e=>{CB.to=e.target.value;cbSave();drawCityBest()};
 $("cbMet").onchange=e=>{CB.met=e.target.value;cbSave();drawCityBest()};
 $("cbCat").onchange=e=>{CB.cat=e.target.value;CB.sku="";cbSave();drawCityBest()};
 $("cbSku").onchange=e=>{CB.sku=e.target.value;cbSave();drawCityBest()};
-$("cbLpMin").onchange=e=>{CB.lpMin=e.target.value;cbSave();drawCityBest()};
-$("cbLpMax").onchange=e=>{CB.lpMax=e.target.value;cbSave();drawCityBest()};
 $("selMap").onchange=e=>{MAPVIEW=e.target.value;draw()};
 $("mapMonth").onchange=e=>{MAPMONTH=e.target.value;try{localStorage.setItem("zmapmonth",MAPMONTH)}catch(x){}draw()};
 $("mapFillLp").onclick=fillLpFromPo;
