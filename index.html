@@ -448,8 +448,9 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <section style="margin-top:10px"><div class="chart" style="height:480px"><canvas id="cTrend" role="img" aria-label="Trend lines for the chosen SKUs and categories"></canvas></div></section>
   <section style="margin-top:18px"><h2>Numbers behind the lines</h2><div class="tscroll" id="trTable"></div></section>
   <section style="margin-top:18px"><h2>Best cities for this selection</h2>
-    <div class="note">Each city's share of the sales of the SKUs and categories chosen above (none chosen = all SKUs), over the date range you pick. Top 15 cities.</div>
-    <div class="tool" style="margin-top:8px"><span>From</span><input type="date" id="cbFrom" aria-label="From date"><span>To</span><input type="date" id="cbTo" aria-label="To date"><span>Rank by</span><select id="cbMet" aria-label="Rank cities by"><option value="v">GMV</option><option value="q">Units</option></select></div>
+    <div class="note">Each city's share of sales, over the date range you pick, for the SKUs in scope. The Trend chips above, then the category, SKU and LP filters below, narrow it down. Top 15 cities.</div>
+    <div class="tool" style="margin-top:8px"><span>Category</span><select id="cbCat" aria-label="Category"></select><span>SKU</span><select id="cbSku" aria-label="SKU" style="max-width:280px"></select><span>LP ₹</span><input type="number" id="cbLpMin" min="0" step="1" placeholder="min" style="width:90px" aria-label="Minimum landing price"><span>to</span><input type="number" id="cbLpMax" min="0" step="1" placeholder="max" style="width:90px" aria-label="Maximum landing price"></div>
+    <div class="tool" style="margin-top:6px"><span>From</span><input type="date" id="cbFrom" aria-label="From date"><span>To</span><input type="date" id="cbTo" aria-label="To date"><span>Rank by</span><select id="cbMet" aria-label="Rank cities by"><option value="v">GMV</option><option value="q">Units</option></select></div>
     <div class="note" id="cbNote" style="margin-top:6px"></div>
     <div class="chart tall" style="margin-top:6px"><canvas id="cCityBest" role="img" aria-label="Top 15 cities for the chosen SKUs and dates"></canvas></div>
   </section>
@@ -1343,16 +1344,32 @@ async function mapUpload(file){
 }
 
 /* ---------- best cities: each city's share of the chosen SKUs' sales over a date range ---------- */
-let CB={from:"",to:"",met:"v"};
+let CB={from:"",to:"",met:"v",cat:"",sku:"",lpMin:"",lpMax:""};
 try{const s=JSON.parse(localStorage.getItem("zcityb"));if(s&&typeof s==="object")CB={...CB,...s}}catch(e){}
 const cbSave=()=>{try{localStorage.setItem("zcityb",JSON.stringify(CB))}catch(e){}};
 let CB_KEY="";const CB_CACHE={};
 // SKU IDs of the trend selection; nothing chosen or "All SKUs" = null (all SKUs)
+// SKUs in scope: the trend chips (if any), then the category and SKU picked in this section; null = all SKUs
 function cbSkuIds(){
-  if(!TR.length||TR.includes("all"))return null;
-  const ids=new Set();
-  RAW.skus.forEach(s=>{if(TR.some(k=>k==="sku:"+s.id||k==="cat:"+s.cat||(k==="grp:plant"&&isPlant(s.cat))||(k==="grp:nonplant"&&!isPlant(s.cat))))ids.add(s.id)});
-  return [...ids];
+  let set=null;
+  if(TR.length&&!TR.includes("all")){
+    set=new Set();
+    RAW.skus.forEach(s=>{if(TR.some(k=>k==="sku:"+s.id||k==="cat:"+s.cat||(k==="grp:plant"&&isPlant(s.cat))||(k==="grp:nonplant"&&!isPlant(s.cat))))set.add(s.id)});
+  }
+  if(CB.cat){const ok=new Set(RAW.skus.filter(s=>s.cat===CB.cat).map(s=>s.id));set=new Set([...(set||ok)].filter(id=>ok.has(id)))}
+  if(CB.sku){set=new Set([...(set||[CB.sku])].filter(id=>id===CB.sku))}
+  return set?[...set]:null;
+}
+function cbFillPickers(){
+  const cats=[...new Set(RAW.skus.map(s=>s.cat))].sort();
+  const sig=cats.join("|")+"#"+RAW.skus.length;
+  const cs=$("cbCat"),ss=$("cbSku");
+  if(cs.dataset.sig!==sig){
+    cs.dataset.sig=sig;
+    cs.innerHTML=`<option value="">All categories</option>`+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    ss.innerHTML=`<option value="">All SKUs</option>`+[...RAW.skus].sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+  }
+  cs.value=CB.cat;ss.value=CB.sku;$("cbLpMin").value=CB.lpMin;$("cbLpMax").value=CB.lpMax;
 }
 async function drawCityBest(){
   const days=RAW.days;if(!days.length)return;
@@ -1363,13 +1380,16 @@ async function drawCityBest(){
   const fi=$("cbFrom"),ti=$("cbTo");
   fi.min=ti.min=first;fi.max=ti.max=last;fi.value=CB.from;ti.value=CB.to;
   $("cbMet").value=CB.met;
-  const ids=cbSkuIds(),key=[CB.from,CB.to,ids?ids.join(","):"all",CB.met].join("|");
+  cbFillPickers();
+  const ids=cbSkuIds(),key=[CB.from,CB.to,ids?ids.join(","):"all",CB.met,CB.lpMin,CB.lpMax].join("|");
+  if(ids&&!ids.length){$("cbNote").textContent="No SKUs match these filters.";mk("cCityBest",{type:"bar",data:{labels:[],datasets:[]}});return}
   CB_KEY=key;
   const what=ids?`${ids.length} SKU${ids.length===1?"":"s"} from your selection`:"All SKUs";
   let j=CB_CACHE[key];
   if(!j){
     $("cbNote").textContent="Loading…";
     const qs=new URLSearchParams({from:CB.from,to:CB.to});if(ids)qs.set("skus",ids.join(","));
+    if(CB.lpMin!=="")qs.set("lpmin",CB.lpMin);if(CB.lpMax!=="")qs.set("lpmax",CB.lpMax);
     try{const r=await fetch("/api/citytop?"+qs);j=await r.json();if(!r.ok||!j.cities)throw new Error(j.error||"no answer")}
     catch(e){if(CB_KEY===key)$("cbNote").textContent="Could not load the city sales: "+e.message;return}
     CB_CACHE[key]=j;
@@ -2462,6 +2482,10 @@ $("trScale").onchange=e=>{TRSCALE=e.target.value;trSave();drawTrend()};
 $("cbFrom").onchange=e=>{CB.from=e.target.value;cbSave();drawCityBest()};
 $("cbTo").onchange=e=>{CB.to=e.target.value;cbSave();drawCityBest()};
 $("cbMet").onchange=e=>{CB.met=e.target.value;cbSave();drawCityBest()};
+$("cbCat").onchange=e=>{CB.cat=e.target.value;CB.sku="";cbSave();drawCityBest()};
+$("cbSku").onchange=e=>{CB.sku=e.target.value;cbSave();drawCityBest()};
+$("cbLpMin").onchange=e=>{CB.lpMin=e.target.value;cbSave();drawCityBest()};
+$("cbLpMax").onchange=e=>{CB.lpMax=e.target.value;cbSave();drawCityBest()};
 $("selMap").onchange=e=>{MAPVIEW=e.target.value;draw()};
 $("mapMonth").onchange=e=>{MAPMONTH=e.target.value;try{localStorage.setItem("zmapmonth",MAPMONTH)}catch(x){}draw()};
 $("mapFillLp").onclick=fillLpFromPo;
