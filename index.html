@@ -189,6 +189,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <button role="tab" data-tab="growth" aria-selected="false">Growth</button>
   <button role="tab" data-tab="skus" aria-selected="false">SKUs</button>
   <button role="tab" data-tab="stock" aria-selected="false">Stock report</button>
+  <button role="tab" data-tab="adact" aria-selected="false">Ad actions</button>
   <button role="tab" data-tab="trend" aria-selected="false">Trend</button>
   <button role="tab" data-tab="bau" aria-selected="false">BAU vs Sale</button>
   <button role="tab" data-tab="sale" aria-selected="false">Sale</button>
@@ -414,6 +415,21 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
       <div class="note" id="allNote"></div>
       <div class="tscroll" id="allSku"></div></section>
   </div>
+</div>
+
+<div class="tab" id="t-adact" hidden>
+  <div class="tool" style="margin-top:16px"><span>Recent DRR over the last</span>
+    <select id="adWin" aria-label="Sales days for recent DRR"><option value="7">7 sales days</option><option value="14">14 sales days</option></select>
+    <span>compared with the 30 sales days before</span></div>
+  <div class="tool" style="margin-top:8px">
+    <select id="adAct" aria-label="Action"><option value="">All actions</option><option value="run">Run ad</option><option value="raise">Raise ad</option><option value="hold">Hold ad, restock</option><option value="clear">Discontinued, no ad</option><option value="check">Not moving, check listing</option></select>
+    <select id="adCat" aria-label="Category"></select>
+    <input type="search" id="adQ" placeholder="Search SKU or city" aria-label="Search SKU or city">
+    <button class="btn" id="adDl" type="button">Download (CSV)</button></div>
+  <div class="kpis" id="adKpis"></div>
+  <div class="note" id="adNote" style="margin-top:10px"></div>
+  <div class="grid">
+    <section class="wide"><h2>Ad actions by SKU and city</h2><div class="tscroll" id="adTable"></div></section></div>
 </div>
 
 <div class="tab" id="t-stock" hidden>
@@ -675,11 +691,11 @@ function draw(){
   document.querySelectorAll(".basis button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.b===BASIS));
   $("basisNote").textContent=basisNote();
   const growthTab=GTABS.includes(TAB);
-  const ownDates=growthTab||TAB==="stock";   // the Stock report picks its own DRR window, so the date filter and value basis do not apply
+  const ownDates=growthTab||TAB==="stock"||TAB==="adact";   // the Stock report picks its own DRR window, so the date filter and value basis do not apply
   $("filter").hidden=ownDates;$("ctBar").hidden=!growthTab;document.querySelector(".basis").hidden=ownDates;$("basisNote").hidden=ownDates;
   if(growthTab)syncBar();
   $("dataStatus").innerHTML=statusLine();
-  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,stock:drawStock,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,po:drawPo,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
+  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,stock:drawStock,adact:drawAdAct,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,po:drawPo,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
   $("foot").textContent=`Source: Zepto SALES_OVERVIEW uploads, ${lbl(0)} to ${lbl(T-1)} 2026 (${T} of ${RAW.days.length} uploaded days), ${DATA.skus.length} SKUs, ${DATA.cities.length} cities. July and August monthly units come from the Zepto Sales Tracker workbook (${histIds.size} SKUs). LP and SP from data/master_prices.csv.`;
 }
 function statusLine(){
@@ -2230,6 +2246,66 @@ async function drawCs(){
   }
   window.__csCsv=()=>"﻿"+["City,SKU ID,SKU,Category,Stock,Sold in window,DRR,Days of cover,Excess units,Excess value (LP),Stock value (LP),Status,Do this,Short in"].concat(csv.map(r=>[qq(r.city),qq(r.sku),qq(r.name),qq(r.cat),r.st,r.sold,r.drr.toFixed(2),r.cover==null?"":r.cover.toFixed(1),Math.round(r.excess),Math.round(r.ev),Math.round(r.sv),qq(r.st<=0?"Out of stock":r.dead?"Dead stock":r.cover>3*T?"Heavy":r.cover>T?"Push":"OK"),qq(r.action),qq(r.shortIn.map(x=>`${x.city} (${x.st>0?Math.round(x.cover)+" d":"out of stock"})`).join("; "))].join(","))).join("\n");
 }
+/* ---------- Ad actions: a daily list of SKU x city where to run an ad, raise one, hold it, or check the listing ----------
+   Stock from the latest inventory snapshot. Recent DRR from the last sales days; before DRR from the sales days before those. */
+const AD_HIGH=21,AD_BASE_DAYS=30,AD_MIN_BASE=1,AD_DROP=0.5,AD_RAISE=1.5,AD_RAISE_COVER=14;
+const AD_ORDER={run:0,raise:1,hold:2,clear:3,check:4};
+const AD_LBL={run:["Run ad","neww"],raise:["Raise ad","rise"],hold:["Hold ad, restock","slip"],clear:["Discontinued, no ad","flat"],check:["Not moving, check listing","flat"]};
+let AD={win:"7",act:"",cat:"",q:""};
+try{const p=JSON.parse(localStorage.getItem("zadact"));if(p)AD={...AD,...p}}catch(e){}
+if(!["7","14"].includes(AD.win))AD.win="7";
+const adSave=()=>{try{localStorage.setItem("zadact",JSON.stringify(AD))}catch(e){}};
+const adChip=a=>`<span class="chip ${AD_LBL[a][1]}">${AD_LBL[a][0]}</span>`;
+async function adSales(from,to){const r=await fetch(`/api/citysales?from=${from}&to=${to}`);if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
+async function drawAdAct(){
+  fillCatSelect($("adCat"),AD.cat);$("adWin").value=AD.win;$("adAct").value=AD.act;$("adQ").value=AD.q;
+  if(keepSel("adCat",AD,"cat"))adSave();
+  const empty=msg=>{["adKpis","adTable"].forEach(i=>$(i).innerHTML="");$("adNote").textContent=msg};
+  if(!GROW.invLatest||!GROW.invLatest.length)return empty("No inventory snapshot yet. Upload Zepto's inventory report (City, SKU Code, Units) on the Inventory tab.");
+  if(!RAW.days.length)return empty("No sales uploaded yet.");
+  const W=+AD.win,end=RAW.days[RAW.days.length-1],rFrom=addDays(end,-(W-1)),bTo=addDays(rFrom,-1),bFrom=addDays(rFrom,-AD_BASE_DAYS);
+  let rec,base;
+  try{[rec,base]=await Promise.all([adSales(rFrom,end),adSales(bFrom,bTo)])}catch(e){return empty("Could not load city sales: "+e.message)}
+  const dR=Math.max(1,rec.days),dB=base.days,hasB=dB>0;
+  const sk={};RAW.skus.forEach(s=>sk[s.id]=s);
+  const nameOf={},M={},row=(sku,ck)=>M[sku+"|"+ck]??={sku,ck,st:0,rq:0,bq:0};
+  GROW.invLatest.forEach(([sku,loc,st])=>{const ck=cityKey(loc);if(!nameOf[ck])nameOf[ck]=loc;row(sku,ck).st+=st});
+  rec.rows.forEach(([sku,city,q])=>{const ck=cityKey(city);nameOf[ck]=city;row(sku,ck).rq+=q});
+  base.rows.forEach(([sku,city,q])=>{const ck=cityKey(city);nameOf[ck]=city;row(sku,ck).bq+=q});
+  // ad spend per SKU over the last 7 sales days, all cities (the ads are not split by city)
+  const from7=addDays(end,-6),spend={};
+  (GROW.ads||[]).forEach(a=>{if(a[0]>=from7&&a[0]<=end)spend[a[1]]=(spend[a[1]]||0)+a[3]});
+  const rows=[];
+  Object.values(M).forEach(o=>{
+    const s=sk[o.sku]||{},lp=s.lp||0,drrR=o.rq/dR,drrB=hasB?o.bq/dB:null;
+    if(o.st<=0&&drrR<=0)return;
+    const cover=drrR>0&&o.st>0?o.st/drrR:(drrR>0?0:null),change=drrB>0?drrR/drrB-1:null,lst=(GROW.listing||{})[o.sku]||"";
+    let act=null,why="";
+    if(o.st<=0){if(drrR>0){act="hold";why="Out of stock but still selling"}}
+    else if(hasB&&drrB>=AD_MIN_BASE&&drrR<=drrB*AD_DROP&&(drrR===0||cover>=AD_HIGH)){
+      act=lst==="Discontinue"?"clear":"run";
+      why=`Sold ${drrB.toFixed(1)} a day before, ${drrR.toFixed(1)} now; ${cover==null?"no sales lately":Math.round(cover)+" days of stock"}`}
+    else if(drrR>0&&cover<(CT.cover||7)){act="hold";why=`Only ${Math.round(cover*10)/10} days of stock`}
+    else if(hasB&&drrB>=AD_MIN_BASE&&drrR>=drrB*AD_RAISE&&cover>=AD_RAISE_COVER){act="raise";why=`Up from ${drrB.toFixed(1)} to ${drrR.toFixed(1)} a day`}
+    else if(hasB&&drrR<AD_MIN_BASE&&drrB<AD_MIN_BASE&&(cover==null||cover>=AD_HIGH)){act="check";why="Stock held, barely any sales in either window"}
+    if(!act)return;
+    rows.push({act,why,sku:o.sku,name:s.name||o.sku,cat:s.cat||"Unmapped",city:nameOf[o.ck]||o.ck,st:o.st,rq:o.rq,drrR,drrB,change,cover,sv:o.st*lp,lst,ad:spend[o.sku]||0});
+  });
+  const q=AD.q.trim().toLowerCase(),inScope=r=>catMatch(r.cat,AD.cat)&&(!q||r.name.toLowerCase().includes(q)||r.sku.toLowerCase().includes(q)||r.city.toLowerCase().includes(q));
+  const scope=rows.filter(inScope),shown=scope.filter(r=>!AD.act||r.act===AD.act).sort((a,b)=>AD_ORDER[a.act]-AD_ORDER[b.act]||b.sv-a.sv);
+  const cnt=a=>scope.filter(r=>r.act===a),sv=l=>l.reduce((t,r)=>t+r.sv,0),noAd=[...cnt("check"),...cnt("clear")];
+  const snap=GROW.invDates[GROW.invDates.length-1];
+  $("adKpis").innerHTML=kpi("Run ad",String(cnt("run").length),`${inr(sv(cnt("run")))} of stock at LP, demand has dropped`,cnt("run").length?"var(--good)":"")+
+    kpi("Raise ad",String(cnt("raise").length),`${inr(sv(cnt("raise")))} at LP, demand is up with stock to spare`)+
+    kpi("Hold ad, restock",String(cnt("hold").length),`${inr(sv(cnt("hold")))} at LP, out of stock or low cover`,cnt("hold").length?"var(--bad)":"")+
+    kpi("No ad, check",String(noAd.length),`${inr(sv(noAd))} at LP, stock not moving`);
+  $("adNote").textContent=`Daily ad list for ${fd(end)}. Recent DRR is units per sales day over ${fd(rFrom)} – ${fd(end)} (${dR} days). Before DRR is over the ${AD_BASE_DAYS} days before that (${hasB?dB+" sales days":"no sales uploaded, so Run and Raise cannot be judged"}). Stock is the ${fd(snap)} snapshot${snap<end?", older than the latest sales day, so refresh the inventory upload":""}. Run ad: sold at least ${AD_MIN_BASE} a day before, now at most ${Math.round(AD_DROP*100)}% of that, with ${AD_HIGH}+ days of stock or no sales lately. Raise ad: DRR up ${Math.round((AD_RAISE-1)*100)}%+ with ${AD_RAISE_COVER}+ days of stock. Hold: out of stock but selling, or under ${CT.cover||7} days of cover. Ad spend is the last 7 sales days across all cities. Values are at landing price (LP).`;
+  const cap=shown.slice(0,500),dc=v=>v==null?"n/a":v.toFixed(1);
+  $("adTable").innerHTML=shown.length?`<table><thead><tr><th class="l">Action</th><th class="l">SKU</th><th class="l">Category</th><th class="l">City</th><th>Stock</th><th>Sold (${dR} d)</th><th>DRR now</th><th>DRR before</th><th>Change</th><th>Days of cover</th><th>Stock value</th><th class="l">Con/Dis</th><th>Ad spend, 7 d</th><th class="l">Why</th></tr></thead><tbody>${cap.map(r=>`<tr><td class="l">${adChip(r.act)}</td><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat)}</span></td><td class="l">${esc(r.city)}</td><td>${num(r.st)}</td><td>${num(r.rq)}</td><td>${dc(r.drrR)}</td><td>${dc(r.drrB)}</td><td>${r.change==null?"n/a":`<span class="${r.change>=0?"pos":"neg"}">${r.change>=0?"+":""}${Math.round(r.change*100)}%</span>`}</td><td>${r.cover==null?"no sales":r.cover>=999?"999+ d":Math.round(r.cover)+" d"}</td><td>${inr(r.sv)}</td><td class="l">${esc(r.lst||"")}</td><td>${r.ad?inr(r.ad):"none"}</td><td class="l">${esc(r.why)}</td></tr>`).join("")}</tbody></table>${shown.length>cap.length?`<div class="note">Showing the first ${cap.length} of ${shown.length}. Download the CSV for all of them.</div>`:""}`:'<div class="note">No SKU and city match these filters.</div>';
+  const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  window.__adCsv=()=>"﻿"+["Action,SKU ID,SKU,Category,City,Stock,Sold in recent window,DRR now,DRR before,Change,Days of cover,Stock value (LP),Con/Dis,Ad spend 7 d (all cities),Why"].concat(shown.map(r=>[qq(AD_LBL[r.act][0]),qq(r.sku),qq(r.name),qq(r.cat),qq(r.city),r.st,r.rq,r.drrR.toFixed(2),r.drrB==null?"":r.drrB.toFixed(2),r.change==null?"":Math.round(r.change*100),r.cover==null?"":r.cover.toFixed(1),Math.round(r.sv),qq(r.lst),Math.round(r.ad),qq(r.why)].join(","))).join("\n");
+}
+
 /* ---------- Stock report: SKU stock, DRR and days of cover, for all cities or the cities picked ----------
    Stock from the latest inventory snapshot (by city); DRR from the same cities' sales over the last 7/14/30 sales days. */
 let ST={cities:[],win:"14",cat:"",stat:"",q:"",k:"cover",d:1};
@@ -2517,6 +2593,9 @@ $("stCityClear").onclick=()=>{ST.cities=[];stSave();drawStock()};
 [["stWin","win"],["stCat","cat"],["stStat","stat"]].forEach(([id,k])=>$(id).onchange=e=>{ST[k]=e.target.value;stSave();drawStock()});
 $("stQ").oninput=debounce(e=>{ST.q=e.target.value;stSave();drawStock()},250);
 $("stDl").onclick=()=>{if(window.__stCsv)dlCsv(window.__stCsv(),`Zepto_stock_report_${ST.cities.length?ST.cities.join("-").replace(/[^a-z0-9-]+/gi,"_"):"all_cities"}_${new Date().toISOString().slice(0,10)}.csv`)};
+[["adWin","win"],["adCat","cat"],["adAct","act"]].forEach(([id,k])=>$(id).onchange=e=>{AD[k]=e.target.value;adSave();drawAdAct()});
+$("adQ").oninput=debounce(e=>{AD.q=e.target.value;adSave();drawAdAct()},250);
+$("adDl").onclick=()=>{if(window.__adCsv)dlCsv(window.__adCsv(),`Zepto_ad_actions_${new Date().toISOString().slice(0,10)}.csv`)};
 [["csWin","win"],["csCat","cat"],["csView","view"]].forEach(([id,k])=>$(id).onchange=e=>{CS[k]=e.target.value;csSave();drawCs()});
 $("csCover").onchange=e=>{const v=Math.round(+e.target.value);if(v>=3&&v<=180){CS.cover=v;csSave()}drawCs()};
 $("csQ").oninput=debounce(e=>{CS.q=e.target.value;csSave();drawCs()},250);
@@ -2593,7 +2672,7 @@ $("selR2").onchange=e=>{R=+e.target.value;draw()};
 $("selK").onchange=e=>{K=+e.target.value;draw()};
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","stock","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
+try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","stock","adact","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
 if(PV)TAB="po";   // a #po= link opens the POs tab on that PO
 document.querySelectorAll(".tab").forEach(e=>e.hidden=e.id!=="t-"+TAB);
 document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===TAB));
