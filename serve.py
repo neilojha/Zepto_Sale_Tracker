@@ -132,27 +132,21 @@ def city_sales(lo, hi):
                 first=lo.strftime("%Y-%m-%d"), last=hi.strftime("%Y-%m-%d"))
 
 
-def city_top(lo, hi, skus=None, lp_min=None, lp_max=None):
-    """Every city's units and GMV between lo and hi (YYYY-MM-DD, inclusive), for the SKUs given (None = all SKUs),
-    and only SKUs whose landing price (LP) lies between lp_min and lp_max when given. The Trend tab ranks them."""
+def city_top(lo, hi, skus=None):
+    """Every city's units, GMV and landing-price value (units x landing price, LP) between lo and hi (YYYY-MM-DD,
+    inclusive), for the SKUs given (None = all SKUs). The Trend tab ranks them and draws the top 15."""
     f, m, names, rows, deleted = active()
     lo, hi = sorted((pd.Timestamp(lo), pd.Timestamp(hi)))
     d = rows[(rows.dt >= lo) & (rows.dt <= hi)]
     if skus is not None:
         d = d[d["SKU ID"].isin(set(skus))]
-    if lp_min is not None or lp_max is not None:
-        lp = pd.to_numeric(m["lp"], errors="coerce")
-        ok = lp.notna()
-        if lp_min is not None:
-            ok &= lp >= lp_min
-        if lp_max is not None:
-            ok &= lp <= lp_max
-        d = d[d["SKU ID"].isin(set(m.loc[ok, "sku_id"]))]
-    g = d.groupby("City").agg(q=("Quantity", "sum"), v=("GMV", "sum")).reset_index()
+    lp = pd.to_numeric(m.set_index("sku_id")["lp"], errors="coerce").fillna(0)
+    d = d.assign(lpv=d["Quantity"] * d["SKU ID"].map(lp).fillna(0))
+    g = d.groupby("City").agg(q=("Quantity", "sum"), v=("GMV", "sum"), l=("lpv", "sum")).reset_index()
     g = g[(g.q > 0) | (g.v > 0)]
-    return dict(cities=[[r.City, int(r.q), round(float(r.v), 2)] for r in g.itertuples()],
-                total_q=int(g.q.sum()), total_v=round(float(g.v.sum()), 2), skus=int(d["SKU ID"].nunique()),
-                first=lo.strftime("%Y-%m-%d"), last=hi.strftime("%Y-%m-%d"))
+    return dict(cities=[[r.City, int(r.q), round(float(r.v), 2), round(float(r.l), 2)] for r in g.itertuples()],
+                total_q=int(g.q.sum()), total_v=round(float(g.v.sum()), 2), total_lp=round(float(g.l.sum()), 2),
+                skus=int(d["SKU ID"].nunique()), first=lo.strftime("%Y-%m-%d"), last=hi.strftime("%Y-%m-%d"))
 
 
 def export_report(kind, f, t):
@@ -1177,8 +1171,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 for k in ("from", "to"):
                     datetime.date.fromisoformat(g(k))
                 ids = [s for s in g("skus").split(",") if s]
-                num = lambda k: float(g(k)) if g(k) else None
-                return self._json(city_top(g("from"), g("to"), ids or None, num("lpmin"), num("lpmax")))
+                return self._json(city_top(g("from"), g("to"), ids or None))
             if route == "/api/template":
                 return self._file(*template("inventory" if q.get("kind", ["ads"])[0] == "inventory" else "ads"))
             if route == "/api/listing/export":
