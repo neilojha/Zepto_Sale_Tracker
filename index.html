@@ -447,6 +447,12 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <div class="note" id="trNote" style="margin-top:6px"></div>
   <section style="margin-top:10px"><div class="chart" style="height:480px"><canvas id="cTrend" role="img" aria-label="Trend lines for the chosen SKUs and categories"></canvas></div></section>
   <section style="margin-top:18px"><h2>Numbers behind the lines</h2><div class="tscroll" id="trTable"></div></section>
+  <section style="margin-top:18px"><h2>Best cities for this selection</h2>
+    <div class="note">Each city's share of the sales of the SKUs and categories chosen above (none chosen = all SKUs), over the date range you pick. Top 15 cities.</div>
+    <div class="tool" style="margin-top:8px"><span>From</span><input type="date" id="cbFrom" aria-label="From date"><span>To</span><input type="date" id="cbTo" aria-label="To date"><span>Rank by</span><select id="cbMet" aria-label="Rank cities by"><option value="v">GMV</option><option value="q">Units</option></select></div>
+    <div class="note" id="cbNote" style="margin-top:6px"></div>
+    <div class="chart tall" style="margin-top:6px"><canvas id="cCityBest" role="img" aria-label="Top 15 cities for the chosen SKUs and dates"></canvas></div>
+  </section>
 </div>
 
 <div class="tab" id="t-bau" hidden>
@@ -1336,6 +1342,49 @@ async function mapUpload(file){
   }catch(e){box.innerHTML=`<h2>Could not read the sheet</h2><div class="note" style="color:var(--bad)">${esc(e.message)}</div><button class="btn" id="mapCancel" type="button">Close</button>`;$("mapCancel").onclick=()=>{box.hidden=true;PENDING=null}}
 }
 
+/* ---------- best cities: each city's share of the chosen SKUs' sales over a date range ---------- */
+let CB={from:"",to:"",met:"v"};
+try{const s=JSON.parse(localStorage.getItem("zcityb"));if(s&&typeof s==="object")CB={...CB,...s}}catch(e){}
+const cbSave=()=>{try{localStorage.setItem("zcityb",JSON.stringify(CB))}catch(e){}};
+let CB_KEY="";const CB_CACHE={};
+// SKU IDs of the trend selection; nothing chosen or "All SKUs" = null (all SKUs)
+function cbSkuIds(){
+  if(!TR.length||TR.includes("all"))return null;
+  const ids=new Set();
+  RAW.skus.forEach(s=>{if(TR.some(k=>k==="sku:"+s.id||k==="cat:"+s.cat||(k==="grp:plant"&&isPlant(s.cat))||(k==="grp:nonplant"&&!isPlant(s.cat))))ids.add(s.id)});
+  return [...ids];
+}
+async function drawCityBest(){
+  const days=RAW.days;if(!days.length)return;
+  const first=days[0],last=days[days.length-1];
+  if(!(CB.from>=first&&CB.from<=last))CB.from=first;
+  if(!(CB.to>=first&&CB.to<=last))CB.to=last;
+  if(CB.from>CB.to)[CB.from,CB.to]=[CB.to,CB.from];
+  const fi=$("cbFrom"),ti=$("cbTo");
+  fi.min=ti.min=first;fi.max=ti.max=last;fi.value=CB.from;ti.value=CB.to;
+  $("cbMet").value=CB.met;
+  const ids=cbSkuIds(),key=[CB.from,CB.to,ids?ids.join(","):"all",CB.met].join("|");
+  CB_KEY=key;
+  const what=ids?`${ids.length} SKU${ids.length===1?"":"s"} from your selection`:"All SKUs";
+  let j=CB_CACHE[key];
+  if(!j){
+    $("cbNote").textContent="Loading…";
+    const qs=new URLSearchParams({from:CB.from,to:CB.to});if(ids)qs.set("skus",ids.join(","));
+    try{const r=await fetch("/api/citytop?"+qs);j=await r.json();if(!r.ok||!j.cities)throw new Error(j.error||"no answer")}
+    catch(e){if(CB_KEY===key)$("cbNote").textContent="Could not load the city sales: "+e.message;return}
+    CB_CACHE[key]=j;
+  }
+  if(CB_KEY!==key)return;   // the choice changed while this loaded
+  const idx=CB.met==="v"?2:1,unit=CB.met==="v"?"GMV":"units";
+  const tot=CB.met==="v"?j.total_v:j.total_q;
+  if(!j.cities.length||!tot){$("cbNote").textContent=`No sales for ${what} from ${fd(CB.from)} to ${fd(CB.to)}.`;mk("cCityBest",{type:"bar",data:{labels:[],datasets:[]}});return}
+  const top=[...j.cities].sort((a,b)=>b[idx]-a[idx]).slice(0,15).map(r=>({city:r[0],v:r[idx],pct:r[idx]/tot*100}));
+  const top15=top.reduce((x,r)=>x+r.pct,0);
+  $("cbNote").textContent=`${what}, ${fd(CB.from)} to ${fd(CB.to)}. ${top[0].city} takes ${top[0].pct.toFixed(1)}% of ${unit}. The top 15 cities take ${top15.toFixed(1)}% of ${unit}; ${j.cities.length} cities sold in all.`;
+  mk("cCityBest",{type:"bar",data:{labels:top.map(r=>r.city),datasets:[{label:"Share of "+unit+" (%)",data:top.map(r=>+r.pct.toFixed(2)),backgroundColor:css("--accent")||"#2f6fbd",borderRadius:3}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>{const r=top[x.dataIndex];return `${CB.met==="v"?inr(r.v):num(r.v)} · ${r.pct.toFixed(1)}% of total`}}}},scales:{x:{ticks:{callback:v=>v+"%"}}}}});
+}
+
 /* ---------- trend: qty or sales over time for any mix of SKUs and categories ---------- */
 let TR=[],TRMET="qty",TRSM=1,TRSCALE="actual",TRFIRST=true;
 try{const s=JSON.parse(localStorage.getItem("ztrend"));if(s){TR=s.keys||[];TRMET=s.met||"qty";TRSM=s.sm||1;TRSCALE=s.scale||"actual";TRFIRST=false}}catch(e){}
@@ -1376,6 +1425,7 @@ function trSugg(){
   box.hidden=false;box.querySelectorAll("button").forEach(b=>b.onclick=()=>trAdd(b.dataset.k));
 }
 function drawTrend(){
+  drawCityBest();
   if(TRFIRST&&!TR.length){TR=trTop("sku",3);TRFIRST=false;trSave()}
   TR=TR.filter(k=>trLabel(k));
   $("trMet").value=TRMET;$("trSm").value=String(TRSM);$("trScale").value=TRSCALE;
@@ -2409,6 +2459,9 @@ document.querySelectorAll("#t-trend [data-q]").forEach(b=>b.onclick=()=>{
 $("trMet").onchange=e=>{TRMET=e.target.value;trSave();drawTrend()};
 $("trSm").onchange=e=>{TRSM=+e.target.value;trSave();drawTrend()};
 $("trScale").onchange=e=>{TRSCALE=e.target.value;trSave();drawTrend()};
+$("cbFrom").onchange=e=>{CB.from=e.target.value;cbSave();drawCityBest()};
+$("cbTo").onchange=e=>{CB.to=e.target.value;cbSave();drawCityBest()};
+$("cbMet").onchange=e=>{CB.met=e.target.value;cbSave();drawCityBest()};
 $("selMap").onchange=e=>{MAPVIEW=e.target.value;draw()};
 $("mapMonth").onchange=e=>{MAPMONTH=e.target.value;try{localStorage.setItem("zmapmonth",MAPMONTH)}catch(x){}draw()};
 $("mapFillLp").onclick=fillLpFromPo;
