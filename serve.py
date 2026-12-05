@@ -149,6 +149,107 @@ def city_top(lo, hi, skus=None):
                 skus=int(d["SKU ID"].nunique()), first=lo.strftime("%Y-%m-%d"), last=hi.strftime("%Y-%m-%d"))
 
 
+EXPLAIN_BASE_DAYS = 14   # the sales days before the one explained, the average it is compared with
+
+
+def _pct(a, b):
+    return "n/a" if not b else f"{(a - b) / b * 100:+.0f}%"
+
+
+def explain_day(day=None):
+    """Plain-language explanation of one sales day against the days before it (the Ask tab): the change in units and
+    sales, the SKUs and cities behind it, new cities, price per unit, stock received (GRN) and stock cover, and what to
+    do next. Rules only, no outside service. day: YYYY-MM-DD, or None for the latest uploaded day."""
+    f, m, names, rows, deleted = active()
+    days = sorted(pd.Timestamp(x) for x in f.days)
+    if not days:
+        return {"ok": False, "text": "No sales are uploaded yet."}
+    fmt = lambda t: t.strftime("%d %b %Y")
+    d = pd.Timestamp(day) if day else days[-1]
+    if d not in set(days):
+        return {"ok": False, "text": f"No sales are uploaded for {fmt(d)}. Uploaded days run {fmt(days[0])} to {fmt(days[-1])}."}
+    before = [x for x in days if x < d][-EXPLAIN_BASE_DAYS:]
+    if not before:
+        return {"ok": False, "text": f"There are no sales before {fmt(d)} to compare it with."}
+    rows = rows[(rows["Quantity"] > 0) | (rows["GMV"] > 0)]
+    nb = len(before)
+    cur, base = rows[rows.dt == d], rows[rows.dt.isin(before)]
+    uD, uB = float(cur.Quantity.sum()), float(base.Quantity.sum()) / nb
+    gD, gB = float(cur.GMV.sum()), float(base.GMV.sum()) / nb
+    up = uD >= uB
+    L = [f"{fmt(d)}: {uD:,.0f} units and ₹{gD:,.0f} of sales, {_pct(uD, uB)} against the {nb}-day average of {uB:,.0f} units a day before it.", ""]
+
+    pD, pB = gD / uD if uD else 0, gB / uB if uB else 0
+    if pD and pB and abs(pD - pB) / pB < 0.05:
+        L.append(f"Price: ₹{pD:,.0f} per unit against ₹{pB:,.0f} before, so the change is in volume, not price.")
+    elif pD and pB:
+        L.append(f"Price: ₹{pD:,.0f} per unit against ₹{pB:,.0f} before ({_pct(pD, pB)}). Check discounts that day.")
+
+    cD = cur.City.nunique()
+    cB = base.groupby("dt").City.nunique().mean()
+    L.append(f"Reach: {cD} cities sold, against {cB:.0f} on an average day before.")
+    new = sorted(set(cur.City) - set(base.City))
+    if new:
+        L.append("New cities that sold: " + ", ".join(new[:10]) + (" and more" if len(new) > 10 else "") + ".")
+
+    qD = cur.groupby("SKU ID").Quantity.sum()
+    qB = base.groupby("SKU ID").Quantity.sum() / nb
+    sk = pd.concat([qD.rename("d"), qB.rename("b")], axis=1).fillna(0)
+    sk["lift"] = sk.d - sk.b
+    sk = sk[sk.lift != 0].sort_values("lift", ascending=not up)
+    movers = list(sk.index[:10])     # the biggest gains (or drops) by units
+    if len(sk):
+        L += ["", "SKUs behind it:"]
+        for k, r in sk.head(5).iterrows():
+            L.append(f"  {_clean_name(str(names.get(k, k)))}: {r.d:,.0f} units against {r.b:,.0f} a day before")
+    ct = pd.concat([cur.groupby("City").Quantity.sum().rename("d"), base.groupby("City").Quantity.sum().div(nb).rename("b")], axis=1).fillna(0)
+    ct["lift"] = ct.d - ct.b
+    ct = ct[ct.lift != 0].sort_values("lift", ascending=not up)
+    if len(ct):
+        L += ["", "Cities behind it:"]
+        for c, r in ct.head(5).iterrows():
+            L.append(f"  {c}: {r.d:,.0f} units against {r.b:,.0f} a day before")
+
+    # stock received for the SKUs behind the change, in the 3 days up to and including the day
+    g = STORE.grn()
+    gd = pd.to_datetime(g["grn_date"], errors="coerce")
+    got = g[(gd >= d - pd.Timedelta(days=3)) & (gd <= d) & g.sku_id.isin(movers)]
+    got_units, got_locs = float(got.grn_qty.sum()), int(got.location.nunique())
+    if got_units:
+        L += ["", f"Stock received: {got_units:,.0f} units of these SKUs were goods-received at {got_locs} locations in the 3 days up to {fmt(d)}."]
+    else:
+        L += ["", "Stock received: no goods receipts for these SKUs in the 3 days up to the day."]
+
+    # stock: the first inventory snapshot on or after the day (it shows what was left after it), else the last one before it
+    cover = None
+    inv = STORE.inventory()
+    snaps = sorted(set(inv.date)) if len(inv) else []
+    after = [x for x in snaps if pd.Timestamp(x) >= d]
+    snap = after[0] if after else (snaps[-1] if snaps else None)
+    if snap and movers:
+        stock = float(inv[(inv.date == snap) & inv.sku_id.isin(movers)].stock.sum())
+        demand = float(qD.reindex(movers).fillna(0).sum())
+        cover = stock / demand if demand > 0 else None
+        L.append(f"Stock: {stock:,.0f} units of these SKUs on the {snap} snapshot" + (f", about {cover:.0f} days at this day's sales." if cover is not None else "."))
+
+    A = []
+    if got_units and up:
+        A.append("Stock arrived in the days before, which matches the rise. Keep these SKUs stocked in the cities that sold.")
+    elif got_units:
+        A.append("Stock arrived but sales still fell, so stock was not the limit that day. Check ads, listing and price.")
+    if cover is not None and cover < 7:
+        A.append("Restock now: under 7 days of stock for these SKUs at this day's rate. Raise POs for them.")
+    if up and not got_units:
+        A.append("No stock arrival explains the rise. Check whether ads, a listing change or a Zepto promotion ran that day. The ad data here ends on 19 Oct, so upload fresh ad reports to check.")
+    if not up:
+        A.append("Sales fell. Check the Stock report for stock-outs in the top SKUs and cities first, then ads and listing status.")
+    A.append("Use the Ad actions tab to pick where to advertise: Raise ad where stock covers demand, Hold ad where cover is short.")
+    if d >= days[-1] - pd.Timedelta(days=2):
+        A.append("This day is among the last three uploaded days, and Zepto may still correct it. Check again after a few days.")
+    L += ["", "What to do:"] + [f"  {i}. {x}" for i, x in enumerate(A, 1)]
+    return {"ok": True, "day": d.strftime("%Y-%m-%d"), "units": uD, "base": uB, "text": "\n".join(L)}
+
+
 def export_report(kind, f, t):
     """Sales report for [f, t] (YYYY-MM-DD). kind: 'lines' (CSV, one row per date x SKU x city) or 'xlsx' (several sheets)."""
     d = active()[3]
@@ -1172,6 +1273,11 @@ class H(http.server.BaseHTTPRequestHandler):
                     datetime.date.fromisoformat(g(k))
                 ids = [s for s in g("skus").split(",") if s]
                 return self._json(city_top(g("from"), g("to"), ids or None))
+            if route == "/api/explain":
+                day = q.get("day", [""])[0].strip()
+                if day:
+                    datetime.date.fromisoformat(day)        # a bad date answers 400 below
+                return self._json(explain_day(day or None))
             if route == "/api/template":
                 return self._file(*template("inventory" if q.get("kind", ["ads"])[0] == "inventory" else "ads"))
             if route == "/api/listing/export":

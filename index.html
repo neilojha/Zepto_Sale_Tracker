@@ -190,6 +190,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <button role="tab" data-tab="skus" aria-selected="false">SKUs</button>
   <button role="tab" data-tab="stock" aria-selected="false">Stock report</button>
   <button role="tab" data-tab="adact" aria-selected="false">Ad actions</button>
+  <button role="tab" data-tab="ask" aria-selected="false">Ask</button>
   <button role="tab" data-tab="trend" aria-selected="false">Trend</button>
   <button role="tab" data-tab="bau" aria-selected="false">BAU vs Sale</button>
   <button role="tab" data-tab="sale" aria-selected="false">Sale</button>
@@ -415,6 +416,15 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
       <div class="note" id="allNote"></div>
       <div class="tscroll" id="allSku"></div></section>
   </div>
+</div>
+
+<div class="tab" id="t-ask" hidden>
+  <div class="tool" style="margin-top:16px"><span>Ask about a sales day</span>
+    <input type="date" id="askDay" aria-label="Day to explain">
+    <input type="search" id="askQ" placeholder="e.g. why did 2 Dec sell well?" aria-label="Question" style="min-width:320px">
+    <button class="btn" id="askGo" type="button">Ask</button></div>
+  <div class="note" style="margin-top:8px">A date typed in the question overrides the day picker. Answers use the stored sales, goods receipts (GRN), inventory snapshots and prices. Nothing leaves this dashboard. Copy or download an answer to share it.</div>
+  <div id="askList" style="margin-top:12px"></div>
 </div>
 
 <div class="tab" id="t-adact" hidden>
@@ -691,11 +701,11 @@ function draw(){
   document.querySelectorAll(".basis button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.b===BASIS));
   $("basisNote").textContent=basisNote();
   const growthTab=GTABS.includes(TAB);
-  const ownDates=growthTab||TAB==="stock"||TAB==="adact";   // the Stock report picks its own DRR window, so the date filter and value basis do not apply
+  const ownDates=growthTab||TAB==="stock"||TAB==="adact"||TAB==="ask";   // the Stock report picks its own DRR window, so the date filter and value basis do not apply
   $("filter").hidden=ownDates;$("ctBar").hidden=!growthTab;document.querySelector(".basis").hidden=ownDates;$("basisNote").hidden=ownDates;
   if(growthTab)syncBar();
   $("dataStatus").innerHTML=statusLine();
-  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,stock:drawStock,adact:drawAdAct,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,po:drawPo,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
+  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,stock:drawStock,adact:drawAdAct,ask:drawAsk,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,po:drawPo,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
   $("foot").textContent=`Source: Zepto SALES_OVERVIEW uploads, ${lbl(0)} to ${lbl(T-1)} 2026 (${T} of ${RAW.days.length} uploaded days), ${DATA.skus.length} SKUs, ${DATA.cities.length} cities. July and August monthly units come from the Zepto Sales Tracker workbook (${histIds.size} SKUs). LP and SP from data/master_prices.csv.`;
 }
 function statusLine(){
@@ -2246,6 +2256,33 @@ async function drawCs(){
   }
   window.__csCsv=()=>"﻿"+["City,SKU ID,SKU,Category,Stock,Sold in window,DRR,Days of cover,Excess units,Excess value (LP),Stock value (LP),Status,Do this,Short in"].concat(csv.map(r=>[qq(r.city),qq(r.sku),qq(r.name),qq(r.cat),r.st,r.sold,r.drr.toFixed(2),r.cover==null?"":r.cover.toFixed(1),Math.round(r.excess),Math.round(r.ev),Math.round(r.sv),qq(r.st<=0?"Out of stock":r.dead?"Dead stock":r.cover>3*T?"Heavy":r.cover>T?"Push":"OK"),qq(r.action),qq(r.shortIn.map(x=>`${x.city} (${x.st>0?Math.round(x.cover)+" d":"out of stock"})`).join("; "))].join(","))).join("\n");
 }
+/* ---------- Ask: plain-language answers about one sales day, from /api/explain ---------- */
+let ASK=[];
+const ASK_MON=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+function askParseDay(text){
+  const iso=text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);if(iso)return iso[0];
+  const m=text.match(/\b(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i);
+  if(!m)return"";
+  const y=(RAW&&RAW.days.length?RAW.days[RAW.days.length-1]:new Date().toISOString()).slice(0,4);
+  return`${y}-${String(ASK_MON.indexOf(m[2].toLowerCase())+1).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}`;
+}
+async function askRun(){
+  const q=$("askQ").value.trim(),day=askParseDay(q)||$("askDay").value||"";
+  let res;
+  try{res=await fetch("/api/explain"+(day?`?day=${day}`:"")).then(r=>r.json())}catch(e){res={ok:false,text:"Could not reach the dashboard: "+e.message}}
+  ASK.unshift({q:q||(day?`Why did ${day} sell as it did?`:"Why did the latest day sell as it did?"),text:res.text||"No answer."});
+  $("askQ").value="";askDraw();
+}
+function askDraw(){
+  $("askList").innerHTML=ASK.map((a,i)=>`<div class="kpi" style="margin-bottom:10px;text-align:left"><div class="l">${esc(a.q)}</div><pre style="white-space:pre-wrap;font-family:inherit;margin:8px 0">${esc(a.text)}</pre><div class="tool" style="margin-top:6px"><button class="btn" type="button" data-copy="${i}">Copy</button><button class="btn" type="button" data-dl="${i}">Download (.md)</button></div></div>`).join("");
+  $("askList").querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>navigator.clipboard.writeText(ASK[+b.dataset.copy].text));
+  $("askList").querySelectorAll("[data-dl]").forEach(b=>b.onclick=()=>{const a=ASK[+b.dataset.dl],u=URL.createObjectURL(new Blob([`# ${a.q}\n\n${a.text}\n`],{type:"text/markdown"})),el=document.createElement("a");el.href=u;el.download=`zepto_ask_${new Date().toISOString().slice(0,10)}.md`;el.click();setTimeout(()=>URL.revokeObjectURL(u),1000)});
+}
+function drawAsk(){
+  if(!$("askDay").value&&RAW&&RAW.days.length)$("askDay").value=RAW.days[RAW.days.length-1];
+  askDraw();
+}
+
 /* ---------- Ad actions: a daily list of SKU x city where to run an ad, raise one, hold it, or check the listing ----------
    Stock from the latest inventory snapshot. Recent DRR from the last sales days; before DRR from the sales days before those. */
 const AD_HIGH=21,AD_BASE_DAYS=30,AD_MIN_BASE=1,AD_DROP=0.5,AD_RAISE=1.5,AD_RAISE_COVER=14;
@@ -2593,6 +2630,8 @@ $("stCityClear").onclick=()=>{ST.cities=[];stSave();drawStock()};
 [["stWin","win"],["stCat","cat"],["stStat","stat"]].forEach(([id,k])=>$(id).onchange=e=>{ST[k]=e.target.value;stSave();drawStock()});
 $("stQ").oninput=debounce(e=>{ST.q=e.target.value;stSave();drawStock()},250);
 $("stDl").onclick=()=>{if(window.__stCsv)dlCsv(window.__stCsv(),`Zepto_stock_report_${ST.cities.length?ST.cities.join("-").replace(/[^a-z0-9-]+/gi,"_"):"all_cities"}_${new Date().toISOString().slice(0,10)}.csv`)};
+$("askGo").onclick=askRun;
+$("askQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();askRun()}};
 [["adWin","win"],["adCat","cat"],["adAct","act"]].forEach(([id,k])=>$(id).onchange=e=>{AD[k]=e.target.value;adSave();drawAdAct()});
 $("adQ").oninput=debounce(e=>{AD.q=e.target.value;adSave();drawAdAct()},250);
 $("adDl").onclick=()=>{if(window.__adCsv)dlCsv(window.__adCsv(),`Zepto_ad_actions_${new Date().toISOString().slice(0,10)}.csv`)};
@@ -2672,7 +2711,7 @@ $("selR2").onchange=e=>{R=+e.target.value;draw()};
 $("selK").onchange=e=>{K=+e.target.value;draw()};
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","stock","adact","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
+try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","stock","adact","ask","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
 if(PV)TAB="po";   // a #po= link opens the POs tab on that PO
 document.querySelectorAll(".tab").forEach(e=>e.hidden=e.id!=="t-"+TAB);
 document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===TAB));
