@@ -159,6 +159,30 @@ tr:last-child td{border-bottom:0}
 .notice{margin-top:16px;background:var(--panel2);border-radius:8px;padding:10px 14px;font-size:12.5px;color:var(--muted);line-height:1.5}
 .notice b{color:var(--accent)}
 footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px;line-height:1.5}
+.adr-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;max-width:1040px;margin:14px auto 6px}
+.adr-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;border-bottom:1px solid var(--line);padding-bottom:10px}
+.adr-title{font-size:20px;font-weight:700}
+.adr-sub{font-size:12px;color:var(--muted);margin-top:4px}
+.adr-brand{font-size:11px;letter-spacing:.12em;color:var(--accent);text-transform:uppercase;white-space:nowrap}
+.adr-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
+.adr-kpis div{background:var(--panel2);border-radius:10px;padding:8px 10px;font-size:11.5px;color:var(--muted)}
+.adr-kpis b{display:block;font-size:20px;color:var(--fg)}
+.adr-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.adr-wide{grid-column:1 / -1}
+.adr-sec h3{font-size:13px;margin:8px 0 4px;font-weight:600}
+.adr-n{font-weight:400;font-size:11px;color:var(--muted)}
+.adr table{width:100%;border-collapse:collapse;font-size:11.5px}
+.adr th,.adr td{padding:4px 6px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+.adr th.l,.adr td.l{text-align:left;white-space:normal;min-width:110px}
+.adr td.n{max-width:300px;overflow:hidden;text-overflow:ellipsis}
+.adr-foot{font-size:10.5px;color:var(--muted);margin-top:10px;border-top:1px solid var(--line);padding-top:8px;line-height:1.45}
+@media print{
+  @page{size:A4 landscape;margin:8mm}
+  body{padding:0;background:#fff}
+  body *{visibility:hidden}
+  .adr-card,.adr-card *{visibility:visible}
+  .adr-card{position:absolute;left:0;top:0;width:100%;max-width:none;margin:0;border:0;box-shadow:none}
+}
 </style>
 <div class="wrap">
 <header>
@@ -436,6 +460,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
     <select id="adCat" aria-label="Category"></select>
     <input type="search" id="adQ" placeholder="Search SKU or city" aria-label="Search SKU or city">
     <button class="btn" id="adDl" type="button">Download (CSV)</button></div>
+  <div id="adReport"></div>
   <div class="kpis" id="adKpis"></div>
   <div class="note" id="adNote" style="margin-top:10px"></div>
   <div class="grid">
@@ -2293,11 +2318,33 @@ try{const p=JSON.parse(localStorage.getItem("zadact"));if(p)AD={...AD,...p}}catc
 if(!["7","14"].includes(AD.win))AD.win="7";
 const adSave=()=>{try{localStorage.setItem("zadact",JSON.stringify(AD))}catch(e){}};
 const adChip=a=>`<span class="chip ${AD_LBL[a][1]}">${AD_LBL[a][0]}</span>`;
+// one-page report card: the top rows of each action, for a screenshot or a print
+function adReportDraw(scope,end,dR,dB,hasB,snap){
+  const pick=(a,n)=>scope.filter(r=>r.act===a).sort((x,y)=>y.sv-x.sv).slice(0,n);
+  const dc=v=>v==null?"n/a":v.toFixed(1),cv=r=>r.cover==null?"no sales":r.cover>=999?"999+ d":Math.round(r.cover)+" d";
+  const tbl=(list,cols)=>list.length?`<table><thead><tr>${cols.map(c=>`<th class="${c[2]?"l":""}">${c[0]}</th>`).join("")}</tr></thead><tbody>${list.map(r=>`<tr>${cols.map(c=>`<td class="${c[2]?"l":""}${c[3]?" n":""}">${c[1](r)}</td>`).join("")}</tr>`).join("")}</tbody></table>`:'<div class="note">None today.</div>';
+  const sec=(a,title,list,cols)=>`<div class="adr-sec"><h3>${adChip(a)} <span class="adr-n">${scope.filter(r=>r.act===a).length} in total, top ${Math.min(list.length,8)} by stock value</span></h3>${tbl(list,cols)}</div>`;
+  const k=(a)=>{const l=scope.filter(r=>r.act===a);return`<div><b>${l.length}</b>${AD_LBL[a][0]} · ${inr(l.reduce((t,r)=>t+r.sv,0))} stock</div>`};
+  const noAd=scope.filter(r=>r.act==="check"||r.act==="clear");
+  const adMax=(GROW.ads||[]).reduce((m,a)=>a[0]>m?a[0]:m,"");
+  $("adReport").innerHTML=`<div class="adr-card">
+    <div class="adr-top"><div><div class="adr-title">Daily ad actions · ${fd(end)}</div>
+      <div class="adr-sub">Last ${dR} sales days against ${hasB?dB+" sales days before":"no earlier sales"} · stock from the ${fd(snap)} snapshot · values at landing price</div></div>
+      <div class="adr-brand">Ugaoo × Zepto</div></div>
+    <div class="adr-kpis">${k("run")}${k("raise")}${k("hold")}<div><b>${noAd.length}</b>No ad, check listing · ${inr(noAd.reduce((t,r)=>t+r.sv,0))} stock</div></div>
+    <div class="adr-grid">
+      <div class="adr-wide">${sec("run","Run ad",pick("run",8),[["SKU",r=>esc(r.name),1,1],["City",r=>esc(r.city),1],["Stock",r=>num(r.st)],["Sold now / day",r=>dc(r.drrR)],["Before / day",r=>dc(r.drrB)],["Cover",r=>cv(r)],["Stock value",r=>inr(r.sv)],["Why",r=>esc(r.why),1]])}</div>
+      <div>${sec("raise","Raise ad",pick("raise",5),[["SKU",r=>esc(r.name),1,1],["City",r=>esc(r.city),1],["Stock",r=>num(r.st)],["Now / day",r=>dc(r.drrR)],["Before / day",r=>dc(r.drrB)],["Cover",r=>cv(r)]])}</div>
+      <div>${sec("hold","Hold ad, restock",pick("hold",5),[["SKU",r=>esc(r.name),1,1],["City",r=>esc(r.city),1],["Stock",r=>num(r.st)],["Cover",r=>cv(r)]])}</div>
+    </div>
+    <div class="adr-foot">Ad spend is not in this report: the ad uploads end on ${adMax?fd(adMax):"no date"}. Sold per day is units over the sales days, not the ad spend. Hold rows are not ad candidates until they restock. Full list with filters on the Ad actions table below.</div>
+  </div>`;
+}
 async function adSales(from,to){const r=await fetch(`/api/citysales?from=${from}&to=${to}`);if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
 async function drawAdAct(){
   fillCatSelect($("adCat"),AD.cat);$("adWin").value=AD.win;$("adAct").value=AD.act;$("adQ").value=AD.q;
   if(keepSel("adCat",AD,"cat"))adSave();
-  const empty=msg=>{["adKpis","adTable"].forEach(i=>$(i).innerHTML="");$("adNote").textContent=msg};
+  const empty=msg=>{["adKpis","adTable","adReport"].forEach(i=>$(i).innerHTML="");$("adNote").textContent=msg};
   if(!GROW.invLatest||!GROW.invLatest.length)return empty("No inventory snapshot yet. Upload Zepto's inventory report (City, SKU Code, Units) on the Inventory tab.");
   if(!RAW.days.length)return empty("No sales uploaded yet.");
   const W=+AD.win,end=RAW.days[RAW.days.length-1],rFrom=addDays(end,-(W-1)),bTo=addDays(rFrom,-1),bFrom=addDays(rFrom,-AD_BASE_DAYS);
@@ -2337,6 +2384,7 @@ async function drawAdAct(){
     kpi("Hold ad, restock",String(cnt("hold").length),`${inr(sv(cnt("hold")))} at LP, out of stock or low cover`,cnt("hold").length?"var(--bad)":"")+
     kpi("No ad, check",String(noAd.length),`${inr(sv(noAd))} at LP, stock not moving`);
   $("adNote").textContent=`Daily ad list for ${fd(end)}. Recent DRR is units per sales day over ${fd(rFrom)} – ${fd(end)} (${dR} days). Before DRR is over the ${AD_BASE_DAYS} days before that (${hasB?dB+" sales days":"no sales uploaded, so Run and Raise cannot be judged"}). Stock is the ${fd(snap)} snapshot${snap<end?", older than the latest sales day, so refresh the inventory upload":""}. Run ad: sold at least ${AD_MIN_BASE} a day before, now at most ${Math.round(AD_DROP*100)}% of that, with ${AD_HIGH}+ days of stock or no sales lately. Raise ad: DRR up ${Math.round((AD_RAISE-1)*100)}%+ with ${AD_RAISE_COVER}+ days of stock. Hold: out of stock but selling, or under ${CT.cover||7} days of cover. Ad spend is the last 7 sales days across all cities. Values are at landing price (LP).`;
+  adReportDraw(scope,end,dR,dB,hasB,snap);
   const cap=shown.slice(0,500),dc=v=>v==null?"n/a":v.toFixed(1);
   $("adTable").innerHTML=shown.length?`<table><thead><tr><th class="l">Action</th><th class="l">SKU</th><th class="l">Category</th><th class="l">City</th><th>Stock</th><th>Sold (${dR} d)</th><th>DRR now</th><th>DRR before</th><th>Change</th><th>Days of cover</th><th>Stock value</th><th class="l">Con/Dis</th><th>Ad spend, 7 d</th><th class="l">Why</th></tr></thead><tbody>${cap.map(r=>`<tr><td class="l">${adChip(r.act)}</td><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat)}</span></td><td class="l">${esc(r.city)}</td><td>${num(r.st)}</td><td>${num(r.rq)}</td><td>${dc(r.drrR)}</td><td>${dc(r.drrB)}</td><td>${r.change==null?"n/a":`<span class="${r.change>=0?"pos":"neg"}">${r.change>=0?"+":""}${Math.round(r.change*100)}%</span>`}</td><td>${r.cover==null?"no sales":r.cover>=999?"999+ d":Math.round(r.cover)+" d"}</td><td>${inr(r.sv)}</td><td class="l">${esc(r.lst||"")}</td><td>${r.ad?inr(r.ad):"none"}</td><td class="l">${esc(r.why)}</td></tr>`).join("")}</tbody></table>${shown.length>cap.length?`<div class="note">Showing the first ${cap.length} of ${shown.length}. Download the CSV for all of them.</div>`:""}`:'<div class="note">No SKU and city match these filters.</div>';
   const qq=v=>`"${String(v??"").replace(/"/g,'""')}"`;
