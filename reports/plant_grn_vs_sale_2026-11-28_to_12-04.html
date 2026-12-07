@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Plants: GRN vs sales, 28 Nov to 4 Dec 2026</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: #241638; background: #fff; }
+  .page { width: 760px; padding: 26px 30px; }
+  .brand { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #C2185B; }
+  h1 { font-size: 24px; margin: 4px 0 6px; line-height: 1.2; }
+  .lede { font-size: 14px; color: #6B5C85; margin: 0 0 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  .kpi { background: #F6F3FA; border-radius: 10px; padding: 12px 14px; }
+  .kpi .v { font-size: 24px; font-weight: 700; }
+  .kpi .l { font-size: 11.5px; color: #6B5C85; margin-top: 2px; }
+  .kpi.bad .v { color: #C8402B; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 10px; border-top: 1px solid #DCD2EB; text-align: right; }
+  th { color: #6B5C85; font-weight: 600; }
+  td.l, th.l { text-align: left; }
+  tr.tot td { font-weight: 700; background: #F6F3FA; }
+  .notes { margin-top: 14px; font-size: 11.5px; color: #6B5C85; line-height: 1.5; }
+  .foot { font-size: 10.5px; color: #6B5C85; margin-top: 12px; border-top: 1px solid #DCD2EB; padding-top: 6px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="brand">Ugaoo × Zepto · Plants</div>
+  <h1>Plants: GRN is ₹4.55 lakh ahead of sales</h1>
+  <p class="lede">28 Nov to 4 Dec 2026. Stock received for plants is building faster than it sells.</p>
+
+  <div class="kpis">
+    <div class="kpi"><div class="v">7,098</div><div class="l">Units received (GRN)</div></div>
+    <div class="kpi"><div class="v">4,146</div><div class="l">Units sold</div></div>
+    <div class="kpi bad"><div class="v">+2,952</div><div class="l">Units added to plant stock</div></div>
+  </div>
+
+  <table>
+    <thead><tr><th class="l">Plants, 28 Nov to 4 Dec</th><th>Units</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td class="l">GRN (qty × cost price)</td><td>7,098</td><td>₹12,05,463</td></tr>
+      <tr><td class="l">Sales (units × landing price)</td><td>4,146</td><td>₹7,50,450</td></tr>
+      <tr class="tot"><td class="l">GRN minus sales</td><td>+2,952</td><td>+₹4,55,013</td></tr>
+    </tbody>
+  </table>
+
+  <div class="notes">
+    Plants = master category “Plant”. Seeds, pots, fertilizer and other gardening items are excluded.<br>
+    GRN from the uploaded GRN export, 332 plant lines dated 28 Nov to 4 Dec. Sales from dashboard data to 4 Dec; the last few days can still be revised by Zepto.<br>
+    GRN is valued at cost price and sales at landing price, so the two values are not on exactly the same basis.
+  </div>
+  <div class="foot">Sources: Zepto GRN export (generated 5 Dec 2026), Zepto sales uploads (to 4 Dec 2026).</div>
+</div>
+</body>
+</html>

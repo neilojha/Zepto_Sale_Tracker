@@ -149,6 +149,176 @@ def city_top(lo, hi, skus=None):
                 skus=int(d["SKU ID"].nunique()), first=lo.strftime("%Y-%m-%d"), last=hi.strftime("%Y-%m-%d"))
 
 
+RTV_LIFE = 15      # shelf life in days, counted from the GRN (receipt) date
+RTV_WINDOW = 7     # sales days behind the run rate (units a day)
+
+
+def _loc(s):
+    return " ".join(str(s or "").strip().lower().split())
+
+
+# City code in a GRN store name ("BLR-FRESH MH", "KWPL_HYD-FRESH-...") -> the city name the inventory and sales use
+GRN_CITY_CODES = {"AGR": "Agra", "AHM": "Ahmedabad", "BBS": "Bhubaneswar", "BLR": "Bengaluru", "BPL": "Bhopal", "CHN": "Chennai",
+                  "COI": "Coimbatore", "DED": "Dehradun", "DEL": "Delhi", "GGN": "Gurugram", "GUR": "Gurugram", "GZB": "Ghaziabad",
+                  "HYD": "Hyderabad", "IDR": "Indore", "JAI": "Jaipur", "JLR": "Jalandhar", "KLP": "Kolhapur", "KOL": "Kolkata",
+                  "LDH": "Ludhiana", "LKO": "Lucknow", "MUM": "Mumbai", "NAG": "Nagpur", "PAT": "Patna", "PUN": "Pune",
+                  "RPR": "Raipur", "SON": "Sonipat", "VJW": "Vijayawada", "VNS": "Varanasi", "VTZ": "Visakhapatnam"}
+
+
+def _grn_city(location):
+    """City for a GRN receipt's store name. Codes not in GRN_CITY_CODES (e.g. CSN) keep the store name, so they match no stock."""
+    m = re.search(r"(?:^|_)([A-Za-z]{3})[-_]", str(location or "").strip())
+    return GRN_CITY_CODES.get(m.group(1).upper(), str(location)) if m else str(location)
+
+
+def rtv_payload(life=RTV_LIFE, supply=0.0, supply_date=None):
+    """Plant stock that expires before it sells (RTV), per SKU and city, at the recent sales rate.
+    Stock on hand is matched to GRN receipts newest first (the newest receipts are the ones still on the shelf). Each
+    receipt expires `life` days after its GRN date. From the snapshot date, sales run FIFO (oldest receipt first) at the
+    run rate; whatever is left in a batch on its expiry date is RTV, valued at the GRN cost price.
+    `supply` units of plants arriving on `supply_date` are added to the stock and spread over the cities by their share
+    of recent sales."""
+    f, m, names, rows, deleted = active()
+    plant = m[(m["category"] == "Plant") & (m["deleted"] == 0)]
+    pids = set(plant["sku_id"])
+    inv, grn = STORE.inventory(), STORE.grn()
+    life = int(life)
+    dates = sorted(inv["date"].unique()) if len(inv) else []
+    t0 = pd.Timestamp(dates[-1]).normalize() if dates else pd.Timestamp(rows.dt.max()).normalize()
+    sup_day = pd.Timestamp(supply_date).normalize() if supply_date else t0
+    sales_to = pd.Timestamp(rows.dt.max()).normalize()
+    lo = sales_to - pd.Timedelta(days=RTV_WINDOW - 1)
+    sd = rows[(rows.dt >= lo) & rows["SKU ID"].isin(pids)]
+    rate = (sd.assign(k=sd["City"].map(_loc)).groupby(["SKU ID", "k"])["Quantity"].sum() / RTV_WINDOW).to_dict()
+    disp = {}                                   # city key -> display name
+    for c in sd["City"].dropna().unique():
+        disp.setdefault(_loc(c), c)
+
+    onhand = {}
+    snap = inv[(inv["date"] == dates[-1]) & inv["sku_id"].isin(pids)] if dates else inv.iloc[:0]
+    for r in snap.itertuples():
+        k = (r.sku_id, _loc(r.location)); disp.setdefault(k[1], r.location)
+        onhand[k] = onhand.get(k, 0.0) + max(0.0, float(r.stock))
+
+    g = grn[grn["sku_id"].isin(pids) & (pd.to_numeric(grn["grn_qty"], errors="coerce").fillna(0) > 0)].copy()
+    g["day"] = pd.to_datetime(g["grn_date"], errors="coerce").dt.normalize()
+    g["cost_price"] = pd.to_numeric(g["cost_price"], errors="coerce").fillna(0.0)
+    g["grn_qty"] = pd.to_numeric(g["grn_qty"], errors="coerce").fillna(0.0)
+    g = g[g["day"].notna() & (g["day"] <= t0)].sort_values("day")
+    recs = {}                                   # (sku, city key) -> [(receipt day, qty, cost)] oldest first
+    for r in g.itertuples():
+        city = _grn_city(r.location)
+        k = (r.sku_id, _loc(city)); disp.setdefault(k[1], city)
+        recs.setdefault(k, []).append((r.day, float(r.grn_qty), float(r.cost_price)))
+    avg_cost = {s: float((x.cost_price * x.grn_qty).sum() / x.grn_qty.sum()) if x.grn_qty.sum() else 0.0
+                for s, x in g.groupby("sku_id")}
+    latest_cost = {s: float(x.cost_price.iloc[-1]) for s, x in g.groupby("sku_id")}
+
+    keys = set(onhand) | {k for k, v in rate.items() if v > 0}
+    total_rate = sum(v for v in rate.values() if v > 0)
+    share = {k: rate.get(k, 0.0) / total_rate for k in keys} if total_rate > 0 else {}
+    unallocated = 0.0 if total_rate > 0 or not supply else float(supply)
+
+    out = []
+    for key in keys:
+        sku, ck = key
+        cost_avg = avg_cost.get(sku, 0.0)
+        bats, left = [], onhand.get(key, 0.0)
+        for day, q, c in reversed(recs.get(key, [])):          # newest receipts first
+            if left <= 1e-9:
+                break
+            take = min(left, q)
+            left -= take
+            bats.append({"day": day, "exp": day + pd.Timedelta(days=life), "qty": take, "cost": c})
+        if left > 1e-9:                                         # stock with no GRN record: assumed received today
+            bats.append({"day": t0, "exp": t0 + pd.Timedelta(days=life), "qty": left, "cost": cost_avg})
+        nogrn = left if left > 1e-9 else 0.0
+        planned = share.get(key, 0.0) * float(supply or 0)
+        if planned > 0:
+            bats.append({"day": sup_day, "exp": sup_day + pd.Timedelta(days=life), "qty": planned,
+                         "cost": latest_cost.get(sku, cost_avg)})
+        r_day = float(rate.get(key, 0.0))
+
+        rtv, sold = {}, 0.0                                     # expiry date -> [units, value]
+        if bats:
+            pending = sorted(bats, key=lambda b: b["day"])
+            end = max(max(b["exp"] for b in bats), t0)     # batches already past expiry are settled on the snapshot date
+            cur, day = [], t0
+            while day <= end:
+                while pending and pending[0]["day"] <= day:
+                    cur.append(pending.pop(0))
+                keep = []
+                for b in cur:
+                    if b["exp"] <= day:                         # expired: whatever is left goes back as RTV
+                        if b["qty"] > 1e-9:
+                            d = max(b["exp"], t0)
+                            rec = rtv.setdefault(d, [0.0, 0.0])
+                            rec[0] += b["qty"]; rec[1] += b["qty"] * b["cost"]
+                    else:
+                        keep.append(b)
+                cur, need = keep, r_day
+                for b in cur:                                   # sell FIFO
+                    if need <= 1e-9:
+                        break
+                    take = min(b["qty"], need)
+                    b["qty"] -= take; need -= take; sold += take
+                cur = [b for b in cur if b["qty"] > 1e-9]
+                day += pd.Timedelta(days=1)
+        if not (onhand.get(key) or planned or rtv or r_day):
+            continue
+        rtv_u = sum(v[0] for v in rtv.values())
+        rtv_v = sum(v[1] for v in rtv.values())
+        rtv7 = sum(v[0] for d, v in rtv.items() if d < t0 + pd.Timedelta(days=7))
+        out.append(dict(sku=sku, city=disp.get(ck, ck), onhand=onhand.get(key, 0.0), rate=r_day, planned=planned, rtv=rtv_u,
+                        rtv_val=rtv_v, rtv7=rtv7, first=min(rtv).strftime("%Y-%m-%d") if rtv else "", sold=sold,
+                        nogrn=nogrn, now=rtv.get(t0, [0.0])[0], dates={d.strftime("%Y-%m-%d"): v for d, v in rtv.items()}))
+
+    def agg(keyf):
+        acc = {}
+        for o in out:
+            a = acc.setdefault(keyf(o), dict(onhand=0.0, rate=0.0, planned=0.0, rtv=0.0, rtv_val=0.0, rtv7=0.0, rtv7_val=0.0,
+                                              sold=0.0, nogrn=0.0, now=0.0, first="", cities=set(), skus=set(), n_rtv=0))
+            for x in ("onhand", "rate", "planned", "rtv", "rtv_val", "rtv7", "sold", "nogrn", "now"):
+                a[x] += o[x]
+            if o["rtv"] > 1e-9:
+                a["n_rtv"] += 1
+                a["first"] = min(a["first"] or o["first"], o["first"])
+            a["cities"].add(o["city"]); a["skus"].add(o["sku"])
+        return acc
+
+    bysku = agg(lambda o: o["sku"])
+    bycity = agg(lambda o: o["city"])
+    sku_rows = []
+    for s, a in bysku.items():
+        cover = a["onhand"] / a["rate"] if a["rate"] > 0 else None
+        sku_rows.append([s, str(names.get(s, s)), round(a["onhand"], 1), round(a["rate"], 2), round(a["planned"], 1),
+                         round(a["rtv"], 1), round(a["rtv_val"], 0), a["first"], round(a["rtv7"], 1), a["n_rtv"],
+                         round(cover, 1) if cover is not None else None, round(a["now"], 1), round(a["sold"], 1)])
+    city_rows = []
+    for c, a in bycity.items():
+        city_rows.append([c, round(a["onhand"], 1), round(a["rate"], 2), round(a["planned"], 1), round(a["rtv"], 1),
+                          round(a["rtv_val"], 0), a["first"], round(a["rtv7"], 1), a["n_rtv"], len(a["skus"])])
+    by_date = {}
+    for o in out:
+        for d, v in o["dates"].items():
+            x = by_date.setdefault(d, [0.0, 0.0])
+            x[0] += v[0]; x[1] += v[1]
+    row_rows = [[o["sku"], str(names.get(o["sku"], o["sku"])), o["city"], round(o["onhand"], 1), round(o["rate"], 2),
+                 round(o["planned"], 1), round(o["rtv"], 1), round(o["rtv_val"], 0), o["first"], round(o["rtv7"], 1),
+                 round(o["now"], 1), round(o["sold"], 1), round(o["nogrn"], 1)]
+                for o in sorted(out, key=lambda o: (-o["rtv_val"], o["sku"], o["city"])) if o["rtv"] > 1e-9 or o["onhand"] > 1e-9 or o["planned"] > 1e-9]
+    tot = lambda k: round(sum(o[k] for o in out), 1)
+    return dict(asOf=t0.strftime("%Y-%m-%d"), salesTo=sales_to.strftime("%Y-%m-%d"), window=RTV_WINDOW, life=life,
+                supply=float(supply or 0), supplyDate=sup_day.strftime("%Y-%m-%d"), unallocated=round(unallocated, 1),
+                totals=dict(onhand=tot("onhand"), rate=round(sum(o["rate"] for o in out), 2), planned=tot("planned"), rtv=tot("rtv"),
+                            rtv_val=round(sum(o["rtv_val"] for o in out), 0), rtv7=tot("rtv7"),
+                            rtv7_val=round(sum(o["rtv_val"] * (o["rtv7"] / o["rtv"]) for o in out if o["rtv"] > 1e-9), 0),
+                            sold=tot("sold"), now=tot("now"), nogrn=tot("nogrn"),
+                            skus=len({o["sku"] for o in out if o["rtv"] > 1e-9}), cities=len({o["city"] for o in out if o["rtv"] > 1e-9})),
+                skus=sorted(sku_rows, key=lambda r: -r[6]), cities=sorted(city_rows, key=lambda r: -r[5]),
+                rows=row_rows, byDate=sorted([d, round(v[0], 1), round(v[1], 0)] for d, v in by_date.items()))
+
+
 EXPLAIN_BASE_DAYS = 14   # the sales days before the one explained, the average it is compared with
 
 
@@ -1267,6 +1437,14 @@ class H(http.server.BaseHTTPRequestHandler):
                 for k in ("from", "to"):
                     datetime.date.fromisoformat(g(k))           # missing or bad dates answer 400 below
                 return self._json(city_sales(g("from"), g("to")))
+            if route == "/api/rtv":
+                g = lambda k: q.get(k, [""])[0].strip()
+                life, supply = int(g("life") or RTV_LIFE), float(g("supply") or 0)
+                if g("supplyDate"):
+                    datetime.date.fromisoformat(g("supplyDate"))
+                if not 1 <= life <= 60 or supply < 0:
+                    raise ValueError("life must be 1 to 60 days and supply not negative")
+                return self._json(rtv_payload(life, supply, g("supplyDate") or None))
             if route == "/api/citytop":
                 g = lambda k: q.get(k, [""])[0].strip()
                 for k in ("from", "to"):

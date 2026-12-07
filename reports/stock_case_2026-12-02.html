@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stock case: 2 Dec sales and restock need</title>
+<style>
+  @page { size: A4 landscape; margin: 8mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: #241638; background: #fff; }
+  .page { width: 100%; max-width: 1040px; margin: 0 auto; padding: 22px 26px; }
+  img, svg { max-width: 100%; height: auto; }
+  @media (max-width: 760px) {
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .row { grid-template-columns: 1fr; }
+    h1 { font-size: 21px; }
+  }
+  @media print { .page { max-width: none; padding: 0; } }
+  .brand { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #C2185B; }
+  h1 { font-size: 26px; margin: 4px 0 6px; line-height: 1.2; }
+  .lede { font-size: 14px; color: #6B5C85; margin: 0 0 14px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  .kpi { background: #F6F3FA; border-radius: 10px; padding: 10px 12px; }
+  .kpi .v { font-size: 24px; font-weight: 700; }
+  .kpi .l { font-size: 11.5px; color: #6B5C85; margin-top: 2px; }
+  .kpi.bad .v { color: #C8402B; }
+  .row { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+  h2 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .06em; color: #5B2A9D; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 5px 6px; border-top: 1px solid #DCD2EB; text-align: right; }
+  th { color: #6B5C85; font-weight: 600; }
+  td.l, th.l { text-align: left; }
+  .ask { background: #241638; color: #fff; border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+  .ask h2 { color: #FF8BB8; }
+  .ask ol { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; }
+  .foot { font-size: 10.5px; color: #6B5C85; margin-top: 10px; border-top: 1px solid #DCD2EB; padding-top: 6px; line-height: 1.4; }
+  svg text { font-family: "Segoe UI", Arial, sans-serif; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="brand">Ugaoo × Zepto · Stock case</div>
+  <h1>Demand is there. Stock is the limit: 4 SKUs sold 666 units on 2 Dec with only about 6 days left.</h1>
+  <p class="lede">When stock arrived in the cities on 29 Nov to 1 Dec, sales of these four SKUs nearly tripled overnight, and they have stayed well above the old level since.</p>
+
+  <div class="kpis">
+    <div class="kpi"><div class="v">1,226</div><div class="l">Units sold on 2 Dec, +94% on the 18–30 Nov average of 632 a day</div></div>
+    <div class="kpi"><div class="v">48</div><div class="l">Cities selling on 2 Dec, against 33 on an average day in 18–30 Nov</div></div>
+    <div class="kpi"><div class="v">₹300</div><div class="l">Price per unit, ₹300 against ₹306 before: the rise is volume, not discount</div></div>
+    <div class="kpi bad"><div class="v">~6 days</div><div class="l">Stock left on the four SKUs (3,897 units) at the 2 Dec rate</div></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <h2>Daily units, all SKUs</h2>
+      <svg viewBox="0 0 560 230" width="100%" role="img" aria-label="Daily units sold from 18 Nov to 4 Dec">
+        <rect x="8" y="123" width="24" height="57" rx="3" fill="#C9BCE0"/>
+<rect x="40" y="105" width="24" height="75" rx="3" fill="#C9BCE0"/>
+<rect x="72" y="91" width="24" height="89" rx="3" fill="#C9BCE0"/>
+<rect x="104" y="65" width="24" height="115" rx="3" fill="#C9BCE0"/>
+<rect x="136" y="73" width="24" height="107" rx="3" fill="#C9BCE0"/>
+<rect x="168" y="99" width="24" height="81" rx="3" fill="#C9BCE0"/>
+<rect x="200" y="107" width="24" height="73" rx="3" fill="#C9BCE0"/>
+<rect x="232" y="122" width="24" height="58" rx="3" fill="#C9BCE0"/>
+<rect x="264" y="129" width="24" height="51" rx="3" fill="#C9BCE0"/>
+<rect x="296" y="128" width="24" height="52" rx="3" fill="#C9BCE0"/>
+<rect x="328" y="121" width="24" height="59" rx="3" fill="#C9BCE0"/>
+<rect x="360" y="120" width="24" height="60" rx="3" fill="#C9BCE0"/>
+<rect x="392" y="119" width="24" height="61" rx="3" fill="#C9BCE0"/>
+<rect x="424" y="52" width="24" height="128" rx="3" fill="#C2185B"/>
+<rect x="456" y="40" width="24" height="140" rx="3" fill="#C2185B"/>
+<rect x="488" y="74" width="24" height="106" rx="3" fill="#C2185B"/>
+<rect x="520" y="83" width="24" height="97" rx="3" fill="#C2185B"/>
+        <line x1="0" y1="180" x2="560" y2="180" stroke="#DCD2EB"/>
+        <g font-size="10" fill="#6B5C85" text-anchor="middle"><text x="20.0" y="196">18</text><text x="52.0" y="196">19</text><text x="84.0" y="196">20</text><text x="116.0" y="196">21</text><text x="148.0" y="196">22</text><text x="180.0" y="196">23</text><text x="212.0" y="196">24</text><text x="244.0" y="196">25</text><text x="276.0" y="196">26</text><text x="308.0" y="196">27</text><text x="340.0" y="196">28</text><text x="372.0" y="196">29</text><text x="404.0" y="196">30</text><text x="436.0" y="196">1 Dec</text><text x="468.0" y="196">2 Dec</text><text x="500.0" y="196">3 Dec</text><text x="532.0" y="196">4 Dec</text></g>
+        <g font-size="10.5" text-anchor="middle"><text x="436.0" y="46" font-weight="600" fill="#241638">1,118</text><text x="468.0" y="34" font-weight="600" fill="#241638">1,226</text></g>
+        <text x="8" y="220" font-size="10" fill="#6B5C85">Grey: 18–30 Nov (average 632 a day). Pink: 1 Dec onward. The rise starts the day stock arrived.</text>
+      </svg>
+    </div>
+    <div>
+      <h2>Four SKUs: before and after</h2>
+      <table>
+        <thead><tr><th class="l">SKU</th><th>Per day, 18–30 Nov</th><th>2 Dec</th><th>Change</th></tr></thead>
+        <tbody>
+          <tr><td class="l">Peace Lily, Ibiza Pot</td><td>116</td><td>259</td><td>+143</td></tr>
+          <tr><td class="l">Jade Feng-Shui, Ibiza Pot</td><td>58</td><td>159</td><td>+101</td></tr>
+          <tr><td class="l">Philodendron Oxycardium</td><td>38</td><td>116</td><td>+78</td></tr>
+          <tr><td class="l">Money Plant Golden, Ibiza Pot</td><td>55</td><td>132</td><td>+77</td></tr>
+          <tr><td class="l"><b>Total, 4 SKUs</b></td><td><b>267</b></td><td><b>666</b></td><td><b>+399</b></td></tr>
+        </tbody>
+      </table>
+      <p style="font-size:12px;margin:8px 0 0;line-height:1.45">Stock received for these SKUs: <b>3,009 units at 17 locations</b> from 29 Nov to 1 Dec. Stock on hand on 3 Dec: <b>3,897 units</b>, up from about 1,200 on 17 Nov.</p>
+      <p style="font-size:12px;margin:6px 0 0;line-height:1.45">Biggest city gains on 2 Dec: Bengaluru (+103 a day), Hyderabad (+99), Chennai (+73), Kolkata (+55), Mumbai (+42). New cities that sold: Aligarh, Kolhapur, Nellore.</p>
+    </div>
+  </div>
+
+  <div class="ask">
+    <h2>What we need to keep it going</h2>
+    <ol>
+      <li><b>Raise POs now</b> for the four SKUs, with the high-sales cities first (Bengaluru, Hyderabad, Chennai, Kolkata, Mumbai).</li>
+      <li><b>About 800 units</b> to hold 7 days at 666 a day, and <b>about 5,400 units</b> to hold 14 days. Stock on hand at 3 Dec covers about 6 days.</li>
+      <li><b>Keep at least 7 days of stock in each city</b>, not only in total, so no city runs out while others have stock.</li>
+    </ol>
+  </div>
+
+  <div class="foot">Sources: Zepto sales uploads (1 Nov to 4 Dec 2026), goods receipts (GRN) and inventory snapshots (17 Nov, 3 Dec). Price per unit is gross sales over units. The link between stock arrival and sales is a timing match, not proof of cause. Ad data ends on 19 Oct, so ad effects can't be ruled out. The last few days of sales may still be revised by Zepto.</div>
+</div>
+</body>
+</html>

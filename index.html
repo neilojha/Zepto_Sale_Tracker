@@ -210,18 +210,15 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
 <nav id="nav" role="tablist">
   <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
   <button role="tab" data-tab="ct" aria-selected="false">Control Tower</button>
-  <button role="tab" data-tab="growth" aria-selected="false">Growth</button>
   <button role="tab" data-tab="skus" aria-selected="false">SKUs</button>
   <button role="tab" data-tab="stock" aria-selected="false">Stock report</button>
   <button role="tab" data-tab="adact" aria-selected="false">Ad actions</button>
   <button role="tab" data-tab="ask" aria-selected="false">Ask</button>
-  <button role="tab" data-tab="trend" aria-selected="false">Trend</button>
   <button role="tab" data-tab="bau" aria-selected="false">BAU vs Sale</button>
-  <button role="tab" data-tab="sale" aria-selected="false">Sale</button>
-  <button role="tab" data-tab="sa" aria-selected="false">SKU Analysis</button>
   <button role="tab" data-tab="ads" aria-selected="false">Ads</button>
   <button role="tab" data-tab="inv" aria-selected="false">Inventory</button>
   <button role="tab" data-tab="po" aria-selected="false">POs</button>
+  <button role="tab" data-tab="rtv" aria-selected="false">RTV</button>
   <button role="tab" data-tab="act" aria-selected="false">Actions</button>
   <button role="tab" data-tab="map" aria-selected="false">Mapping</button>
 </nav>
@@ -256,21 +253,11 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
     <section><h2>Drainers</h2><div class="note">Largest sales losses, with the most likely cause from your stock, ads and price data.</div><div class="tscroll" id="ctLoss"></div></section>
     <section><h2>Top 10 drainers</h2><div class="note">Sales lost against the previous period.</div><div class="chart"><canvas id="ctDrain" role="img" aria-label="Top 10 drainers"></canvas></div></section>
     <section><h2>ROAS</h2><div class="note" id="ctRoasNote"></div><div class="chart"><canvas id="ctRoasC" role="img" aria-label="ROAS by SKU against target"></canvas></div></section>
-    <section class="wide"><h2>Days of cover</h2><div class="note" id="ctCoverNote"></div><div class="chart"><canvas id="ctCover" role="img" aria-label="Days of stock cover by SKU"></canvas></div></section>
+    <section class="wide"><h2>Days of cover</h2><div class="note" id="ctCoverNote"></div><div class="chart"><canvas id="ctCoverC" role="img" aria-label="Days of stock cover by SKU"></canvas></div></section>
     <section class="wide"><h2>Weekly review</h2><div class="note">Builds the Ugaoo × Zepto weekly review from this period's numbers and your Action tracker. Check it, then copy or download.</div>
       <div class="tool" style="margin:0"><button class="btn primary" id="wrBuild" type="button">Generate weekly review</button><button class="btn" id="wrCopy" type="button" hidden>Copy text</button><button class="btn" id="wrDl" type="button" hidden>Download (.txt)</button><span id="wrMsg" class="note" role="status"></span></div>
       <pre class="report" id="wrOut" hidden></pre></section>
   </div>
-</div>
-
-<div class="tab" id="t-sa" hidden>
-  <div class="tool"><input type="search" id="saQ" placeholder="Search SKU name" aria-label="Search SKU"><select id="saCat" aria-label="Category"></select>
-    <select id="saStat" aria-label="Status"><option value="">All statuses</option><option>Growing</option><option>Declining</option><option>Stable</option><option>New Product</option><option>No Current Sales</option></select>
-    <select id="saFlag" aria-label="Flag"><option value="">All flags</option><option value="any">Any flag</option><option>Low stock</option><option>Out of stock</option><option>Ad spend, no sales</option><option>ROAS below target</option><option>Below unit target</option><option>Low availability</option></select>
-    <select id="saSort" aria-label="Sort by"><option value="abs">Biggest absolute change</option><option value="gain">Biggest gain</option><option value="loss">Biggest loss</option><option value="sales">Highest sales</option><option value="cover">Lowest days of cover</option><option value="roas">Lowest ROAS</option><option value="name">SKU name A to Z</option></select>
-    <button class="btn" id="saDl" type="button">Download (CSV)</button></div>
-  <div class="note" id="saNote" style="margin-top:8px"></div>
-  <section style="margin-top:10px"><div class="tscroll" id="saTable"></div></section>
 </div>
 
 <div class="tab" id="t-ads" hidden>
@@ -378,6 +365,24 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   </div>
 </div>
 
+<div class="tab" id="t-rtv" hidden>
+  <div class="tool" style="margin-top:16px"><span>Shelf life from GRN</span>
+    <select id="rtvLife" aria-label="Shelf life in days from GRN"><option value="15">15 days</option><option value="13">13 days</option></select>
+    <span>Planned plant supply</span><input type="number" id="rtvSup" min="0" step="100" value="7000" aria-label="Planned supply, units" style="width:110px">
+    <span>arriving</span><input type="date" id="rtvSupDate" aria-label="Arrival date of the planned supply">
+    <button class="btn" id="rtvDl" type="button">Download SKU x city (CSV)</button></div>
+  <div class="note" id="rtvNote" role="status" style="margin-top:8px"></div>
+  <section style="margin-top:14px"><h2>1. Pan-India: plant RTV by SKU</h2>
+    <div class="kpis" id="rtvKpis"></div>
+    <div class="chart"><canvas id="rtvDateC" role="img" aria-label="RTV units by expiry date"></canvas></div>
+    <div class="note" style="margin:6px 0">Click a SKU to see where its RTV sits in panel 2.</div>
+    <div class="tscroll" id="rtvSkus"></div></section>
+  <section style="margin-top:18px"><h2>2. Cities where RTV is high <span class="note" id="rtvScope"></span></h2>
+    <div class="chart"><canvas id="rtvCityC" role="img" aria-label="RTV value by city"></canvas></div>
+    <div class="tscroll" id="rtvCities" style="margin-top:8px"></div></section>
+  <section style="margin-top:18px"><h2>3. Flagged: stock expiring within 7 days</h2>
+    <div class="tscroll" id="rtvFlags"></div></section>
+</div>
 <div class="tab" id="t-act" hidden>
   <div class="kpis" id="actKpis"></div>
   <div class="tool"><button class="btn primary" id="actNew" type="button">Add action</button>
@@ -404,17 +409,6 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <section style="margin-top:14px"><div class="tscroll" id="actTable"></div></section>
 </div>
 
-<div class="tab" id="t-growth" hidden>
-  <div class="tool">Compare the last <select id="selR" aria-label="Comparison days"><option value="7">7 days</option><option value="14">14 days</option></select> with the same number of days before</div>
-  <div class="kpis" id="grKpis"></div>
-  <div class="grid">
-    <section class="wide"><h2>Day on day growth</h2><div class="note">Each bar is that day's sales compared with the day before. Green is up, red is down.</div><div class="chart"><canvas id="cDod" role="img" aria-label="Day on day growth"></canvas></div></section>
-    <section><h2>Week on week growth</h2><div class="note">sales in each 7-day block (bars) and its change on the block before (line).</div><div class="chart"><canvas id="cWow" role="img" aria-label="Week on week sales and growth"></canvas></div></section>
-    <section><h2>Month on month growth</h2><div class="note" id="momNote"></div><div class="chart"><canvas id="cMom" role="img" aria-label="Units per day by month"></canvas></div></section>
-    <section class="wide"><h2>Cities, recent vs before</h2><div class="note" id="cityNote"></div><div class="chart tall"><canvas id="cCity" role="img" aria-label="City growth"></canvas></div></section>
-  </div>
-</div>
-
 <div class="tab" id="t-skus" hidden>
   <div class="tool">
     <span>Rank best sellers by</span><select id="selK" aria-label="Ranking range"><option value="7">last 7 days</option><option value="14">last 14 days</option><option value="30" selected>last 30 days</option><option value="0">all data</option></select>
@@ -425,7 +419,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
     <section><h2>Rising SKUs</h2><div class="note" id="riseNote"></div><div id="rise"></div></section>
     <section class="wide"><h2>Former best sellers that are slipping</h2><div class="note" id="slipNote"></div><div class="tscroll" id="slip"></div></section>
     <section><h2>Top 5 trend</h2><div class="note">7-day average sales for the five biggest SKUs. Lines that bend down are losing steam.</div><div class="chart"><canvas id="cTop5" role="img" aria-label="Top five SKU trends"></canvas></div></section>
-    <section><h2>How concentrated is the business</h2><div class="note" id="paretoNote"></div><div class="chart"><canvas id="cPareto" role="img" aria-label="SKU concentration"></canvas></div></section>
+    <section class="wide"><h2>Cities, recent vs before</h2><div class="note" id="cityNote"></div><div class="chart tall"><canvas id="cCity" role="img" aria-label="City growth"></canvas></div></section>
     
     <section class="wide"><h2>All SKUs</h2>
       <div class="tool" style="margin:6px 0 4px"><span>Period A</span><input type="date" id="paFrom" aria-label="Period A from"><span>to</span><input type="date" id="paTo" aria-label="Period A to">
@@ -439,6 +433,13 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
         <button class="btn" id="dlSkus" type="button">Download (CSV)</button></div>
       <div class="note" id="allNote"></div>
       <div class="tscroll" id="allSku"></div></section>
+  <section style="margin-top:18px"><h2>Best cities for this selection</h2>
+    <div class="note">Each city's share of sales, over the date range you pick, for the SKUs in scope. The Trend chips above, then the category, SKU and LP filters below, narrow it down. Top 15 cities.</div>
+    <div class="tool" style="margin-top:8px"><span>Category</span><select id="cbCat" aria-label="Category"></select><span>SKU</span><select id="cbSku" aria-label="SKU" style="max-width:280px"></select></div>
+    <div class="tool" style="margin-top:6px"><span>From</span><input type="date" id="cbFrom" aria-label="From date"><span>To</span><input type="date" id="cbTo" aria-label="To date"><span>Rank by</span><select id="cbMet" aria-label="Rank cities by"><option value="v">GMV</option><option value="q">Units</option><option value="lp">LP value (units × landing price)</option></select></div>
+    <div class="note" id="cbNote" style="margin-top:6px"></div>
+    <div class="chart tall" style="margin-top:6px"><canvas id="cCityBest" role="img" aria-label="Top 15 cities for the chosen SKUs and dates"></canvas></div>
+  </section>
   </div>
 </div>
 
@@ -486,27 +487,6 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   </div>
 </div>
 
-<div class="tab" id="t-trend" hidden>
-  <div class="tool" style="margin-bottom:0">
-    <div class="picker"><input type="search" id="trQ" placeholder="Search a SKU or category to add" autocomplete="off" aria-label="Search a SKU or category to add"><div class="sugg" id="trSugg" hidden></div></div>
-    <button class="btn" type="button" data-q="sku5">Top 5 SKUs</button><button class="btn" type="button" data-q="cat5">Top 5 categories</button><button class="btn" type="button" data-q="plant">Plant vs Non-plant</button><button class="btn" type="button" data-q="clear">Clear all</button>
-  </div>
-  <div class="chips" id="trChips" style="margin-top:12px"></div>
-  <div class="tool"><span>Show</span><select id="trMet" aria-label="What to show"><option value="qty">Qty sold</option><option value="lp">LP value</option><option value="sp">SP value</option><option value="gmv">GMV</option></select>
-    <span>Smooth</span><select id="trSm" aria-label="Smoothing"><option value="1">Daily</option><option value="3">3-day average</option><option value="7">7-day average</option></select>
-    <span>Scale</span><select id="trScale" aria-label="Scale"><option value="actual">Actual numbers</option><option value="rel">Relative (each line's own average = 100)</option></select></div>
-  <div class="note" id="trNote" style="margin-top:6px"></div>
-  <section style="margin-top:10px"><div class="chart" style="height:480px"><canvas id="cTrend" role="img" aria-label="Trend lines for the chosen SKUs and categories"></canvas></div></section>
-  <section style="margin-top:18px"><h2>Numbers behind the lines</h2><div class="tscroll" id="trTable"></div></section>
-  <section style="margin-top:18px"><h2>Best cities for this selection</h2>
-    <div class="note">Each city's share of sales, over the date range you pick, for the SKUs in scope. The Trend chips above, then the category, SKU and LP filters below, narrow it down. Top 15 cities.</div>
-    <div class="tool" style="margin-top:8px"><span>Category</span><select id="cbCat" aria-label="Category"></select><span>SKU</span><select id="cbSku" aria-label="SKU" style="max-width:280px"></select></div>
-    <div class="tool" style="margin-top:6px"><span>From</span><input type="date" id="cbFrom" aria-label="From date"><span>To</span><input type="date" id="cbTo" aria-label="To date"><span>Rank by</span><select id="cbMet" aria-label="Rank cities by"><option value="v">GMV</option><option value="q">Units</option><option value="lp">LP value (units × landing price)</option></select></div>
-    <div class="note" id="cbNote" style="margin-top:6px"></div>
-    <div class="chart tall" style="margin-top:6px"><canvas id="cCityBest" role="img" aria-label="Top 15 cities for the chosen SKUs and dates"></canvas></div>
-  </section>
-</div>
-
 <div class="tab" id="t-bau" hidden>
   <div class="tool">
     <span>Compare the selected dates with BAU:</span>
@@ -526,17 +506,6 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   </div>
 </div>
 
-<div class="tab" id="t-sale" hidden>
-  <div class="tool">Sale window <select id="selS" aria-label="Sale start"></select> to <select id="selE" aria-label="Sale end"></select><span id="saleSub"></span></div>
-  <div class="notice" id="notice"></div>
-  <div class="kpis" id="saleKpis"></div>
-  <div class="grid">
-    <section class="wide"><h2>Daily sales with sale window</h2><div class="note" id="dailyNote"></div><div class="chart"><canvas id="cSaleDaily" role="img" aria-label="Daily sales with sale window highlighted"></canvas></div></section>
-    <section><h2>Cumulative pace</h2><div class="note">Sale value added up day by day against what the baseline average would have given.</div><div class="chart"><canvas id="cPace" role="img" aria-label="Cumulative pace"></canvas></div></section>
-    <section><h2>Top cities in the sale</h2><div class="note">Sale-window sales, top 10 cities.</div><div class="chart"><canvas id="cSaleCity" role="img" aria-label="Top cities in sale window"></canvas></div></section>
-    <section class="wide"><h2>Hero SKUs in the sale</h2><div class="note">Top 10 by sales in the sale window, with LP and SP.</div><div id="saleSkus"></div></section>
-  </div>
-</div>
 <div class="tab" id="t-map" hidden>
   <div class="tool">
     <span>Show</span><select id="selMap" aria-label="Which SKUs to show"><option value="sales">SKUs that need attention and have sales</option><option value="need">All SKUs that need attention</option><option value="all">All SKUs</option><option value="deleted">Deleted SKUs (restore)</option></select>
@@ -726,11 +695,11 @@ function draw(){
   document.querySelectorAll(".basis button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.b===BASIS));
   $("basisNote").textContent=basisNote();
   const growthTab=GTABS.includes(TAB);
-  const ownDates=growthTab||TAB==="stock"||TAB==="adact"||TAB==="ask";   // the Stock report picks its own DRR window, so the date filter and value basis do not apply
+  const ownDates=growthTab||TAB==="stock"||TAB==="adact"||TAB==="ask"||TAB==="rtv";   // the Stock report picks its own DRR window, so the date filter and value basis do not apply
   $("filter").hidden=ownDates;$("ctBar").hidden=!growthTab;document.querySelector(".basis").hidden=ownDates;$("basisNote").hidden=ownDates;
   if(growthTab)syncBar();
   $("dataStatus").innerHTML=statusLine();
-  ({overview:drawOverview,growth:drawGrowth,skus:drawSkus,bau:drawBau,stock:drawStock,adact:drawAdAct,ask:drawAsk,trend:drawTrend,ct:drawCt,sa:drawSa,ads:drawAds,inv:drawInv,po:drawPo,act:drawAct,sale:drawSale,map:drawMap})[TAB]();
+  ({overview:drawOverview,skus:drawSkus,bau:drawBau,stock:drawStock,adact:drawAdAct,ask:drawAsk,ct:drawCt,ads:drawAds,inv:drawInv,po:drawPo,rtv:drawRtv,act:drawAct,map:drawMap})[TAB]();
   $("foot").textContent=`Source: Zepto SALES_OVERVIEW uploads, ${lbl(0)} to ${lbl(T-1)} 2026 (${T} of ${RAW.days.length} uploaded days), ${DATA.skus.length} SKUs, ${DATA.cities.length} cities. July and August monthly units come from the Zepto Sales Tracker workbook (${histIds.size} SKUs). LP and SP from data/master_prices.csv.`;
 }
 function statusLine(){
@@ -921,38 +890,6 @@ function drawCatDayTable(c){
     ${rows.length?`<tfoot><tr class="tot"><td class="n">${non?"All non-plants":"All categories"}</td><td>${fv(tv)}</td><td>${tv>0?"100%":"n/a"}</td><td>${num(tq)}</td><td>${rows.reduce((a,r)=>a+r.k,0)}</td>${one?"":`<td>${fvd(tv/n)}</td>`}${cmp?`<td>${delta(tv,tpv)}</td>`:""}<td></td></tr></tfoot>`:""}</table>`;
 }
 
-/* ---------- growth ---------- */
-function drawGrowth(){
-  $("selR").value=R;
-  const c=C(),labels=days.map((_,i)=>lbl(i));
-  const dod=dayV.map((v,i)=>i?chg(v,dayV[i-1]):null);
-  const rec=sum(dayV,T-R,T-1),pri=sum(dayV,T-2*R,T-R-1),g=T>=2*R?chg(rec,pri):null;
-  const dods=dod.filter(x=>x!=null),up=dods.filter(x=>x>0).length;
-  const W=weeks(),wl=W[W.length-1],wp=W[W.length-2],wowL=wp?chg(wl.v,wp.v):null;
-  const ms=months(),cur=ms[ms.length-1],prev=ms[ms.length-2],mom=cur&&prev?chg(cur.upd,prev.upd):null;
-  $("grKpis").innerHTML=
-    kpi("Day on day, latest",pc(dod[T-1]),`${lbl(T-1)} vs ${lbl(T-2)}`,tone(dod[T-1]))+
-    kpi("Week on week, latest 7 days",pc(wowL),wl&&wp?`${fv(wl.v)} vs ${fv(wp.v)}`:"needs 14 days",tone(wowL))+
-    kpi(`Last ${R} vs previous ${R} days`,pc(g),T>=2*R?`${fv(rec)} vs ${fv(pri)}`:`needs ${2*R} days`,tone(g))+
-    kpi("Month on month, units per day",pc(mom),cur&&prev?`${cur.name} vs ${prev.name}`:"needs two months",tone(mom))+
-    kpi("Days that grew",`${up} of ${dods.length}`,"share of days up on the day before");
-  mk("cDod",{type:"bar",data:{labels,datasets:[{data:dod,backgroundColor:dod.map(x=>x==null?"transparent":x>=0?css("--good"):css("--bad")),borderRadius:3}]},
-    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>pc(x.raw)+" · "+fv(dayV[x.dataIndex])}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}}}}});
-  mk("cWow",{type:"bar",data:{labels:W.map(w=>w.label),datasets:[
-    {label:"Sales",data:W.map(w=>w.v),backgroundColor:css("--pre"),borderRadius:4,yAxisID:"y"},
-    {type:"line",label:"Change on previous week",data:W.map((w,i)=>i?chg(w.v,W[i-1].v):null),borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:5,tension:.2,yAxisID:"y2"}]},
-    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.datasetIndex?pc(x.raw):fv(x.raw))}}},scales:{x:xPlain({ticks:{maxRotation:0,font:{size:10}}}),y:yMoney(),y2:y2pct}}});
-  $("momNote").textContent=`Months in or just before your date range. Units sold per day on the ${histIds.size} SKUs that have July and August history, so every month is like for like. July and August come from your workbook, later months from uploads. Months still running are month to date.`;
-  mk("cMom",{type:"bar",data:{labels:ms.map(m=>m.name+(m.part?" (MTD)":"")),datasets:[
-    {label:"Units per day",data:ms.map(m=>m.upd),backgroundColor:ms.map(m=>m.src==="workbook"?css("--pre"):c[0]),borderRadius:5,yAxisID:"y"},
-    {type:"line",label:"Change on previous month",data:ms.map((m,i)=>i?chg(m.upd,ms[i-1].upd):null),borderColor:c[3],backgroundColor:c[3],borderWidth:3,pointRadius:6,yAxisID:"y2"}]},
-    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.datasetIndex?pc(x.raw):num(x.raw))}}},scales:{x:{grid:{display:false}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true,ticks:{callback:v=>num(v)}},y2:y2pct}}});
-  const cs=DATA.cities.map(ci=>({city:ci.city,rec:sum(ci.v,T-R,T-1),pri:sum(ci.v,T-2*R,T-R-1),tot:sum(ci.v,0,T-1)})).sort((a,b)=>b.tot-a.tot).slice(0,15).map(x=>({...x,c:T>=2*R?chg(x.rec,x.pri):null}));
-  $("cityNote").textContent=`Top 15 cities by sales. Bars show the change in sales for the last ${R} days against the ${R} before.`;
-  mk("cCity",{type:"bar",data:{labels:cs.map(x=>x.city),datasets:[{data:cs.map(x=>x.c),backgroundColor:cs.map(x=>x.c==null?"transparent":x.c>=0?css("--good"):css("--bad")),borderRadius:4}]},
-    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>pc(x.raw)+" · "+fv(cs[x.dataIndex].rec)+" vs "+fv(cs[x.dataIndex].pri)}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:12}}}}}});
-}
-
 /* ---------- skus ---------- */
 function skuRow(i,s,val,sub,pct,color,sp){
   return`<div class="sku"><div class="rank">${i}</div><div class="m"><div class="t"><span class="nm" title="${esc(s.name)}">${esc(s.name)}</span><span class="tag">${esc(s.cat)}</span></div><div class="track"><div class="fill" style="width:${pct}%;background:${color}"></div></div></div><div>${sp}</div><div class="r"><div class="g">${val}</div><div class="u">${sub}</div></div></div>`;
@@ -976,13 +913,11 @@ function drawSkus(){
   const top5=[...st].sort((a,b)=>sum(b.v,0,T-1)-sum(a.v,0,T-1)).slice(0,5);
   mk("cTop5",{type:"line",data:{labels:days.map((_,i)=>lbl(i)),datasets:top5.map((s,i)=>({label:s.name.slice(0,28),data:s.v.map((_,j)=>j<6?null:sum(s.v,j-6,j)/7),borderColor:c[i],backgroundColor:c[i],borderWidth:2.5,pointRadius:0,tension:.3}))},
     options:{plugins:{legend:legendOn(),tooltip:tipMoney},scales:{x:xPlain(),y:yMoney()}}});
-  const all=DATA.skus.map(s=>sum(s.v,0,T-1)).sort((a,b)=>b-a).filter(x=>x>0);let run=0;const cum=all.map(v=>(run+=v)/tot*100);
-  const n80=cum.findIndex(x=>x>=80)+1,top=Math.min(30,all.length);
-  $("paretoNote").textContent=`${n80} of ${all.length} SKUs bring in 80% of sales. Bars are the ${top} biggest SKUs, the line is the running share.`;
-  mk("cPareto",{type:"bar",data:{labels:all.slice(0,top).map((_,i)=>"#"+(i+1)),datasets:[
-    {label:"Sales",data:all.slice(0,top),backgroundColor:c[1],borderRadius:3,yAxisID:"y"},
-    {type:"line",label:"Running share",data:cum.slice(0,top),borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:0,yAxisID:"y2"}]},
-    options:{plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+(x.datasetIndex?x.raw.toFixed(1)+"%":fv(x.raw))}}},scales:{x:xPlain(),y:yMoney(),y2:{...y2pct,min:0,max:100}}}});
+  const cs=DATA.cities.map(ci=>({city:ci.city,rec:sum(ci.v,T-R,T-1),pri:sum(ci.v,T-2*R,T-R-1),tot:sum(ci.v,0,T-1)})).sort((a,b)=>b.tot-a.tot).slice(0,15).map(x=>({...x,c:T>=2*R?chg(x.rec,x.pri):null}));
+  $("cityNote").textContent=`Top 15 cities by sales. Bars show the change in sales for the last ${R} days against the ${R} before.`;
+  mk("cCity",{type:"bar",data:{labels:cs.map(x=>x.city),datasets:[{data:cs.map(x=>x.c),backgroundColor:cs.map(x=>x.c==null?"transparent":x.c>=0?css("--good"):css("--bad")),borderRadius:4}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>pc(x.raw)+" · "+fv(cs[x.dataIndex].rec)+" vs "+fv(cs[x.dataIndex].pri)}}},scales:{x:{grid:{color:gridC()},border:{display:false},ticks:{callback:v=>v+"%"}},y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:12}}}}}});
+  drawCityBest();
   drawAllTable(st);
 }
 // All SKUs table: period A is compared with period B. Both are picked here and do not depend on the Dates filter.
@@ -1400,13 +1335,9 @@ try{const s=JSON.parse(localStorage.getItem("zcityb"));if(s&&typeof s==="object"
 const cbSave=()=>{try{localStorage.setItem("zcityb",JSON.stringify(CB))}catch(e){}};
 let CB_KEY="";const CB_CACHE={};
 // SKU IDs of the trend selection; nothing chosen or "All SKUs" = null (all SKUs)
-// SKUs in scope: the trend chips (if any), then the category and SKU picked in this section; null = all SKUs
+// SKUs in scope: the category and SKU picked in this section; null = all SKUs
 function cbSkuIds(){
   let set=null;
-  if(TR.length&&!TR.includes("all")){
-    set=new Set();
-    RAW.skus.forEach(s=>{if(TR.some(k=>k==="sku:"+s.id||k==="cat:"+s.cat||(k==="grp:plant"&&isPlant(s.cat))||(k==="grp:nonplant"&&!isPlant(s.cat))))set.add(s.id)});
-  }
   if(CB.cat){const ok=new Set(RAW.skus.filter(s=>s.cat===CB.cat).map(s=>s.id));set=new Set([...(set||ok)].filter(id=>ok.has(id)))}
   if(CB.sku){set=new Set([...(set||[CB.sku])].filter(id=>id===CB.sku))}
   return set?[...set]:null;
@@ -1456,72 +1387,8 @@ async function drawCityBest(){
     options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>{const r=top[x.dataIndex];return `${money?inr(r.v):num(r.v)} · ${r.pct.toFixed(1)}% of total`}}}},scales:{x:{ticks:{callback:v=>v+"%"}}}}});
 }
 
-/* ---------- trend: qty or sales over time for any mix of SKUs and categories ---------- */
-let TR=[],TRMET="qty",TRSM=1,TRSCALE="actual",TRFIRST=true;
-try{const s=JSON.parse(localStorage.getItem("ztrend"));if(s){TR=s.keys||[];TRMET=s.met||"qty";TRSM=s.sm||1;TRSCALE=s.scale||"actual";TRFIRST=false}}catch(e){}
-const trSave=()=>{try{localStorage.setItem("ztrend",JSON.stringify({keys:TR,met:TRMET,sm:TRSM,scale:TRSCALE}))}catch(e){}};
-function trCatalog(){
-  const items=[{key:"all",label:"All SKUs (total)",type:"Group"},{key:"grp:plant",label:"Plant (all)",type:"Group"},{key:"grp:nonplant",label:"Non-plant (all)",type:"Group"}];
-  [...new Set(RAW.skus.map(s=>s.cat))].sort().forEach(c=>items.push({key:"cat:"+c,label:c==="Unmapped"?"Unmapped (no category yet)":c,type:"Category"}));
-  RAW.skus.forEach(s=>items.push({key:"sku:"+s.id,label:s.name,type:"SKU"}));
-  return items;
-}
-function trLabel(k){
-  if(k==="all")return"All SKUs";if(k==="grp:plant")return"Plant (all)";if(k==="grp:nonplant")return"Non-plant (all)";
-  if(k.startsWith("cat:"))return"Category: "+k.slice(4);
-  const s=RAW.skus.find(x=>x.id===k.slice(4));return s?s.name:null;
-}
-const trMetric=s=>TRMET==="qty"?s.q:TRMET==="gmv"?s.g:s.q.map(q=>q*((TRMET==="lp"?s.lp:s.sp)||0));
-function trSeries(k){
-  const pick=k==="all"?()=>true:k==="grp:plant"?s=>isPlant(s.cat):k==="grp:nonplant"?s=>!isPlant(s.cat):k.startsWith("cat:")?s=>s.cat===k.slice(4):s=>s.id===k.slice(4);
-  const out=Array(T).fill(0);let any=false;
-  DATA.skus.forEach(s=>{if(pick(s)){any=true;trMetric(s).forEach((v,i)=>out[i]+=v)}});
-  return any?out:null;
-}
-const trTop=(kind,cnt)=>{
-  if(kind==="sku")return[...DATA.skus].sort((a,b)=>sum(b.q,0,T-1)-sum(a.q,0,T-1)).slice(0,cnt).map(s=>"sku:"+s.id);
-  const m={};DATA.skus.forEach(s=>m[s.cat]=(m[s.cat]||0)+sum(s.q,0,T-1));
-  return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,cnt).map(e=>"cat:"+e[0]);
-};
-function trAdd(k){
-  if(!TR.includes(k)){if(TR.length>=12){$("trNote").textContent="You can draw up to 12 lines at a time. Remove one first.";return}TR.push(k)}
-  $("trQ").value="";$("trSugg").hidden=true;trSave();drawTrend();
-}
-function trSugg(){
-  const q=$("trQ").value.trim().toLowerCase(),box=$("trSugg");
-  const items=trCatalog().filter(it=>!TR.includes(it.key)&&(!q||it.label.toLowerCase().includes(q))).slice(0,q?14:10);
-  if(!items.length){box.innerHTML='<div class="h">No matches</div>';box.hidden=false;return}
-  let last="";
-  box.innerHTML=items.map(it=>{const h=it.type!==last?`<div class="h">${it.type==="SKU"?"SKUs":it.type==="Category"?"Categories":"Groups"}</div>`:"";last=it.type;return h+`<button type="button" data-k="${esc(it.key)}">${esc(it.label)}</button>`}).join("");
-  box.hidden=false;box.querySelectorAll("button").forEach(b=>b.onclick=()=>trAdd(b.dataset.k));
-}
-function drawTrend(){
-  drawCityBest();
-  if(TRFIRST&&!TR.length){TR=trTop("sku",3);TRFIRST=false;trSave()}
-  TR=TR.filter(k=>trLabel(k));
-  $("trMet").value=TRMET;$("trSm").value=String(TRSM);$("trScale").value=TRSCALE;
-  const c=C();
-  $("trChips").innerHTML=TR.map((k,i)=>`<span class="sel"><i style="background:${c[i%12]}"></i>${esc(trLabel(k))}<button type="button" data-k="${esc(k)}" aria-label="Remove ${esc(trLabel(k))}">×</button></span>`).join("");
-  $("trChips").querySelectorAll("button").forEach(b=>b.onclick=()=>{TR=TR.filter(x=>x!==b.dataset.k);trSave();drawTrend()});
-  if(!TR.length){$("trNote").textContent="Search for a SKU or a category above, or use a quick button, to draw its trend.";$("trTable").innerHTML="";return}
-  const metName={qty:"Qty sold",lp:"LP value",sp:"SP value",gmv:"GMV"}[TRMET];
-  const smooth=a=>TRSM===1?a:a.map((_,i)=>{const w=a.slice(Math.max(0,i-TRSM+1),i+1);return w.reduce((x,y)=>x+y,0)/w.length});
-  const series=TR.map((k,i)=>({k,i,raw:trSeries(k)})).filter(s=>s.raw).map(s=>{
-    const mean=s.raw.reduce((a,b)=>a+b,0)/s.raw.length,sm=smooth(s.raw);
-    return{...s,mean,plot:TRSCALE==="rel"?sm.map(v=>mean>0?v/mean*100:0):sm};
-  });
-  const fmt=v=>TRSCALE==="rel"?Math.round(v)+"":TRMET==="qty"?num(v):inr(v);
-  $("trNote").textContent=`${metName} per day, ${lbl(0)} to ${lbl(T-1)} (${T} day${T>1?"s":""}; change the range with the Dates filter at the top). ${TRSM>1?`Each point is the ${TRSM}-day average. `:""}${TRSCALE==="rel"?"Each line is shown as a percentage of its own average, so a small SKU and a big category can be compared by shape. ":""}Click a name under the chart to hide or show a line.`;
-  mk("cTrend",{type:"line",data:{labels:days.map((_,i)=>lbl(i)),datasets:series.map(s=>({label:trLabel(s.k).length>46?trLabel(s.k).slice(0,45)+"…":trLabel(s.k),data:s.plot,borderColor:c[s.i%12],backgroundColor:c[s.i%12],borderWidth:2.5,pointRadius:T<=45?3:0,pointHoverRadius:5,tension:.25}))},
-    options:{interaction:{mode:"index",intersect:false},plugins:{legend:legendOn(),tooltip:{callbacks:{label:x=>x.dataset.label+": "+fmt(x.raw)}}},scales:{x:xPlain(),y:{grid:{color:gridC()},border:{display:false},beginAtZero:true,ticks:{callback:v=>fmt(v)}}}}});
-  const vf=v=>TRMET==="qty"?num(v):inr(v),af=v=>TRMET==="qty"?(Math.round(v*10)/10).toLocaleString("en-IN"):inr(v);
-  $("trTable").innerHTML=`<table><thead><tr><th class="l">Line</th><th>Total</th><th>Average per day</th><th>Best day</th><th>Latest day</th><th>Last 7 days vs the 7 before</th></tr></thead><tbody>${series.map(s=>{
-    const tot=s.raw.reduce((a,b)=>a+b,0),pk=Math.max(...s.raw),pi=s.raw.indexOf(pk),l7=sum(s.raw,T-7,T-1),p7=sum(s.raw,T-14,T-8),tr=T>=14?chg(l7,p7):null;
-    return`<tr><td class="l n"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c[s.i%12]};margin-right:8px"></i>${esc(trLabel(s.k))}</td><td>${vf(tot)}</td><td>${af(tot/T)}</td><td>${vf(pk)} <span class="note" style="margin:0;display:inline">${lbl(pi)}</span></td><td>${vf(s.raw[T-1])}</td><td>${tr==null?"n/a":chgHtml(tr)}</td></tr>`}).join("")}</tbody></table>`;
-}
-
 /* ================= Growth control tower: sales -> SKU -> ads -> stock -> actions ================= */
-const GTABS=["ct","sa","ads","inv","po","act"];
+const GTABS=["ct","ads","inv","po","act"];
 // Ad rows are [date, sku, campaign, spend, sales, impressions, clicks, orders, level]. A SKU-level report and a campaign-level
 // report for the same day describe the same spend, so each day uses whichever level shows more spend (the complete one).
 const adLvl=x=>x[8]==="c"?"c":"s";
@@ -1662,7 +1529,7 @@ function drawCt(){
     const id=b.dataset.id;
     if(id.startsWith("camp:")){const c=A.camps.find(x=>x.n===id.slice(5));const zero=b.dataset.ak==="camp0";startAction({pname:"Campaign: "+c.n,issue:zero?"Ad spend without sales":"High spend, low ROAS",cause:zero?`Spent ${inr(c.cs)} with no attributed sales`:`ROAS ${(c.ca/c.cs).toFixed(1)}x against a ${CT.roas}x target on ${inr(c.cs)} spend`});return}
     startAction(draftFor(A.rows.find(x=>x.id===id),b.dataset.ak))});
-  document.querySelectorAll("#ctAlerts [data-flag]").forEach(a=>a.onclick=e=>{e.preventDefault();if(a.dataset.flag==="@ads"){show("ads");return}SA.flag=a.dataset.flag;SA.stat="";SA.sort="abs";show("sa")});
+  document.querySelectorAll("#ctAlerts [data-flag]").forEach(a=>a.onclick=e=>{e.preventDefault();show(a.dataset.flag==="@ads"?"ads":"skus")});
   // trend
   const lab=[],curV=[],prevV=[];
   for(let i=0;i<n;i++){const dc=addDays(A.cS,i),dp=addDays(A.pS,i),xc=RAW.days.indexOf(dc),xp=RAW.days.indexOf(dp);lab.push(fd(dc));curV.push(xc<0?null:RAW.skus.reduce((a,s)=>a+s.v[xc],0));prevV.push(xp<0?null:RAW.skus.reduce((a,s)=>a+s.v[xp],0))}
@@ -1690,7 +1557,7 @@ function drawCt(){
   // cover
   const cv=A.rows.filter(r=>r.stock!=null&&r.drr>0).sort((a,b)=>a.cover-b.cover).slice(0,20);
   $("ctCoverNote").textContent=A.haveInv?`The ${cv.length} selling SKUs with the least stock cover. Red is under ${CT.cover} days. Stock is the latest snapshot across all locations, so a single location can still be out of stock.`:"Upload a stock snapshot on the Inventory tab to see days of cover.";
-  mk("ctCover",{type:"bar",data:{labels:cv.map(r=>short(r.name)),datasets:[{label:"Days of cover",data:cv.map(r=>r.cover),backgroundColor:cv.map(r=>r.cover<CT.cover?css("--bad"):css("--good")),borderRadius:3}]},
+  mk("ctCoverC",{type:"bar",data:{labels:cv.map(r=>short(r.name)),datasets:[{label:"Days of cover",data:cv.map(r=>r.cover),backgroundColor:cv.map(r=>r.cover<CT.cover?css("--bad"):css("--good")),borderRadius:3}]},
     options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>(Math.round(x.raw*10)/10)+" days · "+cv[x.dataIndex].stock+" units at "+(Math.round(cv[x.dataIndex].drr*10)/10)+"/day"}}},scales:{x:{grid:{display:false},ticks:{maxRotation:50,autoSkip:false,font:{size:10}}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
   $("wrOut").hidden=true;$("wrCopy").hidden=true;$("wrDl").hidden=true;$("wrMsg").textContent="";
 }
@@ -1737,31 +1604,12 @@ function weeklyReview(){
   return L.join("\n");
 }
 
-/* ---------- SKU Analysis ---------- */
-let SA={q:"",cat:"",stat:"",flag:"",sort:"abs"};
+/* ---------- SKU helpers ---------- */
 function fillCatSelect(sel,val){
   const cats=[...new Set(RAW.skus.map(s=>s.cat))].sort(),plant=cats.filter(isPlant),other=cats.filter(x=>!isPlant(x)),sig=cats.join("|"),o=(v,l)=>`<option value="${esc(v)}">${esc(l)}</option>`;
   if(sel.dataset.sig!==sig){sel.dataset.sig=sig;sel.innerHTML=o("","All categories")+o("@plant","Plant (all)")+(plant.length>1?`<optgroup label="Plant, by category">${plant.map(c=>o("cat:"+c,c)).join("")}</optgroup>`:"")+o("@nonplant","Non-plant (everything except Plant)")+`<optgroup label="Non-plant, by category">${other.map(c=>o("cat:"+c,c==="Unmapped"?"Uncategorised":c)).join("")}</optgroup>`}
   sel.value=val;
 }
-function saRows(){
-  const A=analyze(),q=SA.q.trim().toLowerCase();
-  let rows=A.rows.filter(r=>(r.cur>0||r.prev>0||r.stock>0||r.spend>0)&&catMatch(r.cat,SA.cat)&&(!SA.stat||r.status===SA.stat)&&(!SA.flag||(SA.flag==="any"?r.flags.length:r.flags.includes(SA.flag)))&&(!q||r.name.toLowerCase().includes(q)));
-  const key={abs:(a,b)=>Math.abs(b.chg)-Math.abs(a.chg),gain:(a,b)=>b.chg-a.chg,loss:(a,b)=>a.chg-b.chg,sales:(a,b)=>b.cur-a.cur,cover:(a,b)=>(a.cover==null?1e9:a.cover)-(b.cover==null?1e9:b.cover),roas:(a,b)=>(a.roas==null?1e9:a.roas)-(b.roas==null?1e9:b.roas),name:(a,b)=>a.name.localeCompare(b.name)}[SA.sort]||(()=>0);
-  if(typeof SA.k==="string"&&SA.k){const k=SA.k,d=SA.d;rows.sort((a,b)=>{const x=a[k],y=b[k];if(x==null)return 1;if(y==null)return-1;return(typeof x==="string"?x.localeCompare(y):x-y)*d})}else rows.sort(key);
-  return{A,rows};
-}
-function drawSa(){
-  fillCatSelect($("saCat"),SA.cat);$("saQ").value=SA.q;$("saStat").value=SA.stat;$("saFlag").value=SA.flag;$("saSort").value=SA.k?"":SA.sort;
-  const{A,rows}=saRows();
-  $("saNote").textContent=`${rows.length} SKUs. Current period ${fd(A.cS)} to ${fd(A.end)} against ${fd(A.pS)} to ${fd(A.pE)}. Sales are GMV. ROAS is attributed sales over ad spend. Days of cover is the latest stock snapshot over the current daily run rate (DRR), across all locations. Click a heading to sort.`;
-  const cols=[["name","SKU",1],["cat","Category",1],["cur","Current sales"],["prev","Previous sales"],["chg","Change"],["g","Growth"],["cu","Units now"],["pu","Units before"],["share","Share"],["spend","Ad spend"],["adSales","Attributed"],["roas","ROAS"],["stock","Stock"],["drr","DRR"],["cover","Days of cover"],["avail","Store availability"],["status","Status",1],["flags","Flags",1],["cause","Likely cause",1]];
-  $("saTable").innerHTML=`<table><thead><tr>${cols.map(k=>`<th class="${k[2]?"l":""}" data-k="${k[0]}" tabindex="0" style="cursor:pointer">${k[1]}${SA.k===k[0]?(SA.d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td class="n">${esc(r.name)}</td><td class="l"><span class="tag">${esc(r.cat==="Unmapped"?"Uncategorised":r.cat)}</span></td><td>${inr(r.cur)}</td><td>${inr(r.prev)}</td><td>${sgm(r.chg)}</td><td>${gHtml(r)}</td><td>${num(r.cu)}</td><td>${num(r.pu)}</td><td>${r.share.toFixed(1)}%</td><td>${A.hasSkuAds?inr(r.spend):"n/a"}</td><td>${A.hasSkuAds?inr(r.adSales):"n/a"}</td><td>${r.roas==null?"n/a":`<span class="${r.roas>=r.tgt?"pos":"neg"}">${r.roas.toFixed(2)}x</span>`}</td><td>${r.stock==null?"n/a":num(r.stock)}</td><td>${(Math.round(r.drr*10)/10).toLocaleString("en-IN")}</td><td>${covTxt(r)}</td><td>${availHtml(r.avail)}</td><td class="l">${sChip(r.status)}</td><td class="l n">${flagsHtml(r.flags)}</td><td class="l n">${esc(r.cause||"")}</td></tr>`).join(""):'<tr><td class="n" colspan="19">No SKUs match these filters.</td></tr>'}</tbody></table>`;
-  $("saTable").querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k==="flags")return;SA.d=SA.k===k?-SA.d:(k==="name"||k==="cat"||k==="status"||k==="cause"?1:-1);SA.k=k;drawSa()});
-  window.__saCsv=()=>{const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
-    return"\ufeff"+["SKU ID,SKU,Category,Current sales,Previous sales,Change,Growth %,Units now,Units before,Share %,Ad spend,Attributed sales,ROAS,Stock,DRR,Days of cover,Store availability %,View to order,WoW % (Zepto),MoM % (Zepto),Status,Flags,Likely cause",...rows.map(r=>[q(r.id),q(r.name),q(r.cat),r.cur.toFixed(2),r.prev.toFixed(2),r.chg.toFixed(2),r.isNew?"new":r.g==null?"":r.g.toFixed(1),r.cu,r.pu,r.share.toFixed(1),r.spend.toFixed(2),r.adSales.toFixed(2),r.roas==null?"":r.roas.toFixed(2),r.stock==null?"":r.stock,r.drr.toFixed(2),r.cover==null?"":r.cover.toFixed(1),r.avail??"",r.vto??"",r.wow??"",r.mom??"",q(r.status),q(r.flags.join("; ")),q(r.cause)].join(","))].join("\n")};
-}
-
 /* ---------- uploads (ads and inventory) ---------- */
 async function uploadGrowth(kind,file){
   const msg=$(kind==="ads"?"adsMsg":"invMsg");msg.style.color="";msg.textContent="Uploading "+file.name+"...";
@@ -2511,6 +2359,52 @@ function fillActForm(a){
   $("afExp").value=a.expected_impact||a.exp||"";$("afOwner").value=a.owner||"";$("afDue").value=a.due_date||"";
   $("afStatus").value=a.status||"Open";$("afAct").value=a.actual_impact||"";$("afLearn").value=a.learning||"";$("afMsg").textContent="";
 }
+// ---------- RTV: plant stock that expires before it sells ----------
+let RV={data:null,key:"",sku:""};
+const rtvKey=()=>[$("rtvLife").value,$("rtvSup").value||0,$("rtvSupDate").value].join("|");
+async function rtvLoad(){
+  const k=rtvKey();if(RV.data&&RV.key===k)return RV.data;
+  const sd=$("rtvSupDate").value,r=await fetch(`/api/rtv?life=${$("rtvLife").value}&supply=${encodeURIComponent($("rtvSup").value||0)}${sd?"&supplyDate="+sd:""}`);
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  RV.data=await r.json();RV.key=k;return RV.data;
+}
+function drawRtv(){
+  if(!$("rtvSupDate").value)$("rtvSupDate").value=new Date().toISOString().slice(0,10);
+  if(RV.data&&RV.key===rtvKey())return renderRtv(RV.data);
+  $("rtvNote").textContent="Working out RTV from the stock snapshot, GRN receipts and sales...";
+  rtvLoad().then(d=>{if(TAB==="rtv")renderRtv(d)}).catch(e=>{$("rtvNote").textContent="Could not load RTV: "+e.message});
+}
+function renderRtv(d){
+  const T=d.totals,lakh=v=>"₹"+(v/1e5).toFixed(2)+" lakh",bad=css("--bad"),sel=RV.sku,skuName=sel?((d.skus.find(s=>s[0]===sel)||[])[1]||""):"";
+  const supTxt=d.supply?`${num(d.supply)} units arriving ${fd(d.supplyDate)}, spread over cities by sales share`:"no planned supply";
+  $("rtvNote").textContent=`Stock as of ${fd(d.asOf)}. Sales run at the last ${d.window} sales days' average (to ${fd(d.salesTo)}). Each GRN receipt expires ${d.life} days after its GRN date. Stock on hand is matched to the newest receipts; sales take the oldest receipt first; what is still on the shelf on its expiry date is RTV, valued at GRN cost. Planned supply: ${supTxt}.${d.unallocated?` ${num(d.unallocated)} planned units could not be placed (no sales to spread them over).`:""} "No GRN record" stock is taken as received on ${fd(d.asOf)}, so it expires on the same date as a fresh batch.`;
+  $("rtvKpis").innerHTML=kpi("Plant stock now",num(T.onhand)+" units",`${num(T.rate)} sales a day · ${T.skus} SKUs`)
+    +kpi("Planned supply",num(T.planned)+" units",d.supply?`arrives ${fd(d.supplyDate)}`:"none entered")
+    +kpi("RTV expected",num(T.rtv)+" units",`${lakh(T.rtv_val)} at GRN cost · ${T.cities} cities`,bad)
+    +kpi("Expiring in 7 days",num(T.rtv7)+" units",`${lakh(T.rtv7_val)} · by ${fd(addDays(d.asOf,6))}`,T.rtv7>0.5?bad:"")
+    +kpi("Expiring today",num(T.now)+" units",`stock already past its shelf life`)
+    +kpi("No GRN record",num(T.nogrn)+" units",`on hand with no receipt on file, included in RTV`);
+  mk("rtvDateC",{type:"bar",data:{labels:d.byDate.map(x=>fd(x[0])),datasets:[{label:"RTV units",data:d.byDate.map(x=>x[1]),backgroundColor:bad,borderRadius:3}]},
+    options:{plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
+  const flag=r=>r[8]>0.5?`<span class="tag" style="color:${bad}">Expiring in 7 days</span>`:r[5]>0.5?`<span class="tag">RTV later</span>`:`<span class="tag">OK</span>`;
+  const skuRows=d.skus.filter(r=>r[2]>0.5||r[4]>0.5||r[5]>0.5);
+  $("rtvSkus").innerHTML=`<table><thead><tr><th class="l">SKU</th><th>On hand</th><th>Sales a day</th><th>Days of cover</th><th>Planned</th><th>RTV units</th><th>RTV value</th><th>First RTV</th><th>Within 7 days</th><th>Cities with RTV</th><th class="l">Flag</th></tr></thead><tbody>`+
+    (skuRows.length?skuRows.map(r=>`<tr data-sku="${esc(r[0])}" style="cursor:pointer${r[0]===sel?";background:var(--soft,#f5f5f5)":""}"><td class="n">${esc(r[1])}</td><td>${num(r[2])}</td><td>${r[3].toFixed(1)}</td><td>${r[10]==null?"–":r[10].toFixed(1)}</td><td>${num(r[4])}</td><td>${num(r[5])}</td><td>${lakh(r[6])}</td><td>${r[7]?fd(r[7]):"–"}</td><td>${num(r[8])}</td><td>${r[9]}</td><td class="l">${flag(r)}</td></tr>`).join(""):'<tr><td colspan="11">No plant stock or sales in the snapshot.</td></tr>')+`</tbody></table>`;
+  let cities;
+  if(sel){
+    const m={};d.rows.filter(r=>r[0]===sel).forEach(r=>{const o=m[r[2]]??={city:r[2],onhand:0,rate:0,planned:0,rtv:0,rtv_val:0,first:"",rtv7:0,n:0};
+      o.onhand+=r[3];o.rate+=r[4];o.planned+=r[5];o.rtv+=r[6];o.rtv_val+=r[7];o.rtv7+=r[9];if(r[6]>0.5){o.n=1;if(!o.first||r[8]<o.first)o.first=r[8]}});
+    cities=Object.values(m);
+  }else cities=d.cities.map(r=>({city:r[0],onhand:r[1],rate:r[2],planned:r[3],rtv:r[4],rtv_val:r[5],first:r[6],rtv7:r[7],n:r[8]}));
+  cities=cities.filter(o=>o.rtv>0.5||o.onhand>0.5).sort((a,b)=>b.rtv_val-a.rtv_val);
+  const top=cities.filter(o=>o.rtv>0.5).slice(0,15);
+  $("rtvScope").textContent=sel?`for ${skuName} (click the SKU again in panel 1 to show all)`:"all plant SKUs";
+  mk("rtvCityC",{type:"bar",data:{labels:top.map(o=>o.city),datasets:[{label:"RTV value",data:top.map(o=>Math.round(o.rtv_val)),backgroundColor:bad,borderRadius:3}]},
+    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>lakh(c.raw)}}},scales:{x:{grid:{color:gridC()},border:{display:false},beginAtZero:true},y:{grid:{display:false}}}}});
+  $("rtvCities").innerHTML=cities.length?`<table><thead><tr><th class="l">City</th><th>On hand</th><th>Sales a day</th><th>Planned</th><th>RTV units</th><th>RTV value</th><th>First RTV</th><th>Within 7 days</th><th>SKUs with RTV</th></tr></thead><tbody>${cities.map(o=>`<tr><td class="l">${esc(o.city)}</td><td>${num(o.onhand)}</td><td>${o.rate.toFixed(1)}</td><td>${num(o.planned)}</td><td>${num(o.rtv)}</td><td>${lakh(o.rtv_val)}</td><td>${o.first?fd(o.first):"–"}</td><td>${num(o.rtv7)}</td><td>${o.n}</td></tr>`).join("")}</tbody></table>`:'<div class="note">No city has stock or sales for this selection.</div>';
+  const flags=d.rows.filter(r=>r[9]>0.5).sort((a,b)=>a[8]<b[8]?-1:a[8]>b[8]?1:b[9]-a[9]);
+  $("rtvFlags").innerHTML=flags.length?`<div class="note" style="margin-bottom:6px">${num(T.rtv7)} units across ${flags.length} SKU-city lines reach their expiry by ${fd(addDays(d.asOf,6))}.</div><table><thead><tr><th class="l">First RTV</th><th class="l">SKU</th><th class="l">City</th><th>On hand</th><th>Sales a day</th><th>Expiring in 7 days</th><th>RTV value</th></tr></thead><tbody>${flags.slice(0,60).map(r=>`<tr><td class="l">${fd(r[8])}</td><td class="l">${esc(r[1])}</td><td class="l">${esc(r[2])}</td><td>${num(r[3])}</td><td>${r[4].toFixed(1)}</td><td>${num(r[9])}</td><td>${lakh(r[7])}</td></tr>`).join("")}</tbody></table>${flags.length>60?`<div class="note">Showing 60 of ${flags.length}. Download the CSV for all.</div>`:""}`:'<div class="note">Nothing reaches its expiry in the next 7 days.</div>';
+}
 function drawAct(){
   const acts=GROW.actions,today=new Date().toISOString().slice(0,10);
   const open=acts.filter(a=>a.status!=="Completed"),od=open.filter(a=>a.due_date&&a.due_date<today);
@@ -2542,38 +2436,6 @@ async function submitAct(){
   if(!$("afAction").value.trim()&&!$("afCause").value.trim()){msg.textContent="Add a proposed action or a root cause.";return}
   const row={id:ACTEDIT||"",week_start:$("afWeek").value,sku_id:sku?sku.id:"",product_name:sku?sku.name:name,issue_type:$("afIssue").value,root_cause:$("afCause").value,proposed_action:$("afAction").value,expected_impact:$("afExp").value,owner:$("afOwner").value,due_date:$("afDue").value,status:$("afStatus").value,actual_impact:$("afAct").value,learning:$("afLearn").value};
   if(await saveAct(row)){$("actForm").hidden=true;ACTEDIT=null}
-}
-
-/* ---------- sale ---------- */
-const opts=sel=>days.map((_,i)=>`<option value="${i}"${i===sel?" selected":""}>${lbl(i)}</option>`).join("");
-function drawSale(){
-  try{localStorage.setItem("zsale2",JSON.stringify({s:days[S],e:days[E]}))}catch(e){}
-  const c=C(),nS=E-S+1,base=[];
-  for(let i=0;i<T;i++)if(i<S||i>E)base.push(dayV[i]);
-  const baseline=base.length?base.reduce((a,b)=>a+b,0)/base.length:0;
-  const saleV=sum(dayV,S,E),saleQ=sum(dayQ,S,E),avg=saleV/nS,lift=chg(avg,baseline);
-  $("selS").innerHTML=opts(S);$("selE").innerHTML=opts(E);
-  $("selS").onchange=e=>{S=+e.target.value;if(E<S)E=S;draw()};
-  $("selE").onchange=e=>{E=+e.target.value;if(S>E)S=E;draw()};
-  $("saleSub").textContent=` · ${nS} day${nS>1?"s":""} · baseline is the other ${base.length} days`;
-  $("notice").innerHTML=`<b>Set your sale dates.</b> The export has no sale flag, so pick the first and last day above. Figures follow the view chosen at the top: Qty, LP, SP or GMV.`;
-  $("saleKpis").innerHTML=kpi("Sale days vs baseline",pc(lift),`${fv(avg)} per day vs ${fv(baseline)}`,lift>=0?"var(--accent)":"var(--bad)")+kpi("Sale value",fv(saleV),`${nS} day${nS>1?"s":""}`)+kpi("Units sold",num(saleQ),`${num(saleQ/nS)} per day`)+kpi("Baseline per day",fv(baseline),`average of the other ${base.length} days`);
-  $("dailyNote").textContent=`Dashed line is the baseline average, ${fv(baseline)}. Sale window ${lbl(S)}${S!==E?" to "+lbl(E):""} is highlighted.`;
-  mk("cSaleDaily",{type:"bar",data:{labels:days.map((_,i)=>lbl(i)),datasets:[
-    {data:dayV,backgroundColor:dayV.map((_,i)=>i>=S&&i<=E?c[0]:css("--pre")),borderRadius:3,order:2},
-    {type:"line",data:dayV.map(()=>baseline),borderColor:css("--muted"),borderDash:[4,4],pointRadius:0,borderWidth:1.5,order:1}]},
-    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>x.datasetIndex?"Baseline "+fv(x.raw):fv(x.raw)+" · "+num(dayQ[x.dataIndex])+" units"}}},scales:{x:xPlain(),y:yMoney()}}});
-  const pl=[],act=[],pace=[];let run=0;
-  for(let i=S;i<=E;i++){run+=dayV[i];pl.push(lbl(i));act.push(run);pace.push(baseline*(i-S+1))}
-  mk("cPace",{type:"line",data:{labels:pl,datasets:[
-    {label:"Actual",data:act,borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:4,tension:.25},
-    {label:"Baseline pace",data:pace,borderColor:css("--muted"),borderDash:[5,4],borderWidth:2,pointRadius:0,tension:.25}]},
-    options:{plugins:{legend:legendOn(),tooltip:tipMoney},scales:{x:{grid:{display:false}},y:yMoney({beginAtZero:true})}}});
-  const cs=DATA.cities.map(ci=>({city:ci.city,v:sum(ci.v,S,E),q:sum(ci.q,S,E)})).sort((a,b)=>b.v-a.v).slice(0,10);
-  mk("cSaleCity",{type:"bar",data:{labels:cs.map(x=>x.city),datasets:[{data:cs.map(x=>x.v),backgroundColor:c[0],borderRadius:4}]},
-    options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>fv(x.raw)+" · "+num(cs[x.dataIndex].q)+" units"}}},scales:{x:yMoney(),y:{grid:{display:false},ticks:{color:css("--fg"),font:{size:12}}}}}});
-  const rows=DATA.skus.map(s=>({s,name:s.name,cat:s.cat,v:sum(s.v,S,E),q:sum(s.q,S,E)})).filter(r=>r.v>0).sort((a,b)=>b.v-a.v).slice(0,10);
-  $("saleSkus").innerHTML=rows.map((r,i)=>skuRow(i+1,r,fv(r.v),(BASIS==="qty"?"":num(r.q)+" units · ")+priceTxt(r.s),r.v/rows[0].v*100,"var(--accent)","")).join("");
 }
 
 /* ---------- wiring ---------- */
@@ -2630,16 +2492,6 @@ $("tSort").onchange=e=>{SORT={...TSORTS[e.target.value]};drawAllTable()};
 $("adsAll").onchange=e=>{ADSALL=e.target.checked;drawAdsSku(analyze())};
 $("adsSkuDl").onclick=()=>{if(!window.__adsSkuCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__adsSkuCsv()],{type:"text/csv"}));a.download="SKU_sales_stock_ads.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $("dlSkus").onclick=()=>{if(!window.__skuCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__skuCsv()],{type:"text/csv"}));a.download=`SKU_growth_${PA[0]}_${PA[1]}_vs_${PB[0]}_${PB[1]}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
-$("trQ").oninput=trSugg;$("trQ").onfocus=trSugg;
-$("trQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const b=$("trSugg").querySelector("button");if(b)b.click()}else if(e.key==="Escape"){$("trSugg").hidden=true}};
-document.addEventListener("click",e=>{if(!e.target.closest(".picker"))$("trSugg").hidden=true});
-document.querySelectorAll("#t-trend [data-q]").forEach(b=>b.onclick=()=>{
-  const q=b.dataset.q;TR=q==="sku5"?trTop("sku",5):q==="cat5"?trTop("cat",5):q==="plant"?["grp:plant","grp:nonplant"]:[];
-  TRFIRST=false;trSave();drawTrend();
-});
-$("trMet").onchange=e=>{TRMET=e.target.value;trSave();drawTrend()};
-$("trSm").onchange=e=>{TRSM=+e.target.value;trSave();drawTrend()};
-$("trScale").onchange=e=>{TRSCALE=e.target.value;trSave();drawTrend()};
 $("cbFrom").onchange=e=>{CB.from=e.target.value;cbSave();drawCityBest()};
 $("cbTo").onchange=e=>{CB.to=e.target.value;cbSave();drawCityBest()};
 $("cbMet").onchange=e=>{CB.met=e.target.value;cbSave();drawCityBest()};
@@ -2655,18 +2507,20 @@ const ctChange=()=>{CT.end=$("ctEnd").value||CT.end;CT.n=+$("ctN").value;CT.thr=
 $("wrBuild").onclick=()=>{const txt=weeklyReview();$("wrOut").textContent=txt;$("wrOut").hidden=false;$("wrCopy").hidden=false;$("wrDl").hidden=false;$("wrMsg").textContent="Built from the numbers on this page. Read it through before sharing."};
 $("wrCopy").onclick=async()=>{const txt=$("wrOut").textContent;try{await navigator.clipboard.writeText(txt);$("wrMsg").textContent="Copied."}catch(e){const r=document.createRange();r.selectNodeContents($("wrOut"));const s=getSelection();s.removeAllRanges();s.addRange(r);$("wrMsg").textContent="Selected. Press Ctrl+C to copy."}};
 $("wrDl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+$("wrOut").textContent],{type:"text/plain"}));a.download=`Ugaoo_Zepto_Weekly_Review_${CT.end}.txt`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
-$("saQ").oninput=e=>{SA.q=e.target.value;drawSa()};
-$("saCat").onchange=e=>{SA.cat=e.target.value;drawSa()};
-$("saStat").onchange=e=>{SA.stat=e.target.value;drawSa()};
-$("saFlag").onchange=e=>{SA.flag=e.target.value;drawSa()};
-$("saSort").onchange=e=>{SA.sort=e.target.value;SA.k=null;drawSa()};
-$("saDl").onclick=()=>{if(!window.__saCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__saCsv()],{type:"text/csv"}));a.download=`SKU_analysis_${CT.end}_${CT.n}d.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $("adsFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("ads",f)};
 $("invFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("inv",f)};
 $("clFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("cl",f)};
 $("ppFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("perf",f)};
 $("poFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadPo(f,"po")};
 $("grnFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadPo(f,"grn")};
+["rtvLife","rtvSup","rtvSupDate"].forEach(id=>$(id).onchange=()=>{if(TAB==="rtv")draw()});
+$("rtvSkus").onclick=e=>{const tr=e.target.closest("tr[data-sku]");if(!tr)return;RV.sku=RV.sku===tr.dataset.sku?"":tr.dataset.sku;renderRtv(RV.data)};
+$("rtvDl").onclick=()=>{
+  if(!RV.data)return;const q2=s=>'"'+String(s).replace(/"/g,'""')+'"';
+  const head="SKU ID,SKU,City,On hand,Sales a day,Planned supply,RTV units,RTV value (cost),First RTV date,RTV within 7 days,Already past shelf life,No GRN record\n";
+  const body=RV.data.rows.map(r=>[q2(r[0]),q2(r[1]),q2(r[2]),r[3],r[4],r[5],r[6],r[7],q2(r[8]),r[9],r[10],r[12]].join(",")).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+head+body],{type:"text/csv"}));a.download=`rtv_${RV.data.asOf}.csv`;a.click();
+};
 $("poTat").onchange=e=>{const t=Math.round(+e.target.value);if(t>0&&t<=60){PO.tat=t;try{localStorage.setItem("zpotat",String(t))}catch(x){}}drawPo()};
 $("poFrom").onchange=e=>{PO.from=e.target.value;drawPo()};
 $("poTo").onchange=e=>{PO.to=e.target.value;drawPo()};
@@ -2754,12 +2608,11 @@ $("selBau").onchange=e=>{BAUOPT=e.target.value;draw()};
 $("selMeas").onchange=e=>{BAUMEAS=e.target.value;draw()};
 $("selBauSort").onchange=e=>{BAUSORT=e.target.value;draw()};
 $("dlBau").onclick=()=>{if(!window.__bauCsv)return;const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([window.__bauCsv()],{type:"text/csv"}));a.download=`BAU_vs_selected_${FROM}_to_${TO}_${BASIS}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
-$("selR").onchange=e=>{R=+e.target.value;draw()};
 $("selR2").onchange=e=>{R=+e.target.value;draw()};
 $("selK").onchange=e=>{K=+e.target.value;draw()};
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-try{const t=localStorage.getItem("ztab");if(["overview","ct","growth","skus","stock","adact","ask","trend","bau","sale","sa","ads","inv","po","act","map"].includes(t))TAB=t}catch(e){}
+try{const t=localStorage.getItem("ztab");if(["overview","ct","skus","stock","adact","ask","bau","ads","inv","po","rtv","act","map"].includes(t))TAB=t}catch(e){}
 if(PV)TAB="po";   // a #po= link opens the POs tab on that PO
 document.querySelectorAll(".tab").forEach(e=>e.hidden=e.id!=="t-"+TAB);
 document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===TAB));
