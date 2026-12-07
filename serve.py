@@ -149,7 +149,7 @@ def city_top(lo, hi, skus=None):
                 skus=int(d["SKU ID"].nunique()), first=lo.strftime("%Y-%m-%d"), last=hi.strftime("%Y-%m-%d"))
 
 
-RTV_LIFE = 15      # shelf life in days, counted from the GRN (receipt) date
+RTV_LIFE = 13      # days from GRN (receipt) to RTV, the write-off date
 RTV_WINDOW = 7     # sales days behind the run rate (units a day)
 
 
@@ -166,156 +166,191 @@ GRN_CITY_CODES = {"AGR": "Agra", "AHM": "Ahmedabad", "BBS": "Bhubaneswar", "BLR"
 
 
 def _grn_city(location):
-    """City for a GRN receipt's store name. Codes not in GRN_CITY_CODES (e.g. CSN) keep the store name, so they match no stock."""
-    m = re.search(r"(?:^|_)([A-Za-z]{3})[-_]", str(location or "").strip())
-    return GRN_CITY_CODES.get(m.group(1).upper(), str(location)) if m else str(location)
+    """City for a GRN receipt's store name: its city code ("KWPL-GZB-...", "BLR-FRESH MH"), else a city name written in it
+    ("KWPL_SONIPAT-..."). Unknown stores keep their name, so they match no stock."""
+    loc = str(location or "").strip()
+    m = re.search(r"(?:^|[_-])([A-Za-z]{3})[-_]", loc)
+    if m and m.group(1).upper() in GRN_CITY_CODES:
+        return GRN_CITY_CODES[m.group(1).upper()]
+    for city in sorted(set(GRN_CITY_CODES.values()), key=len, reverse=True):
+        if city.upper() in loc.upper():
+            return city
+    return loc
 
 
-def rtv_payload(life=RTV_LIFE, supply=0.0, supply_date=None):
-    """Plant stock that expires before it sells (RTV), per SKU and city, at the recent sales rate.
-    Stock on hand is matched to GRN receipts newest first (the newest receipts are the ones still on the shelf). Each
-    receipt expires `life` days after its GRN date. From the snapshot date, sales run FIFO (oldest receipt first) at the
-    run rate; whatever is left in a batch on its expiry date is RTV, valued at the GRN cost price.
-    `supply` units of plants arriving on `supply_date` are added to the stock and spread over the cities by their share
-    of recent sales."""
+def rtv_payload(life=RTV_LIFE, start="2026-11-28"):
+    """Plant stock that will be written off as RTV, per SKU and city, from a stock ledger.
+
+    Ledger: opening stock (the latest inventory snapshot on or before `start`) plus GRN receipts after it, minus sales
+    each day. Sales take the oldest stock first, so the newest receipts are the ones still on the shelf. Every batch
+    is RTV `life` days after its GRN date (opening stock counts from the snapshot date). Stock left on its RTV date is
+    written off. The ledger runs to the latest snapshot; the stock still on hand is then projected forward at the last
+    7 sales days' rate to show what becomes RTV if nothing changes.
+    """
     f, m, names, rows, deleted = active()
     plant = m[(m["category"] == "Plant") & (m["deleted"] == 0)]
     pids = set(plant["sku_id"])
     inv, grn = STORE.inventory(), STORE.grn()
     life = int(life)
     dates = sorted(inv["date"].unique()) if len(inv) else []
-    t0 = pd.Timestamp(dates[-1]).normalize() if dates else pd.Timestamp(rows.dt.max()).normalize()
-    sup_day = pd.Timestamp(supply_date).normalize() if supply_date else t0
+    if not dates:
+        raise ValueError("No inventory snapshot yet. Upload one on the Inventory tab.")
+    t0 = pd.Timestamp(dates[-1]).normalize()
+    before = [d for d in dates if pd.Timestamp(d) <= pd.Timestamp(start)]
+    open_d = before[-1] if before else dates[0]
+    t_open = pd.Timestamp(open_d).normalize()
     sales_to = pd.Timestamp(rows.dt.max()).normalize()
-    lo = sales_to - pd.Timedelta(days=RTV_WINDOW - 1)
-    sd = rows[(rows.dt >= lo) & rows["SKU ID"].isin(pids)]
-    rate = (sd.assign(k=sd["City"].map(_loc)).groupby(["SKU ID", "k"])["Quantity"].sum() / RTV_WINDOW).to_dict()
-    disp = {}                                   # city key -> display name
+    sd = rows[rows["SKU ID"].isin(pids)]
+    disp = {}                                                  # city key -> display name
+
+    def snapshot(d):
+        out = {}
+        for r in inv[(inv["date"] == d) & inv["sku_id"].isin(pids)].itertuples():
+            k = (r.sku_id, _loc(r.location)); disp.setdefault(k[1], r.location)
+            out[k] = out.get(k, 0.0) + max(0.0, float(r.stock))
+        return out
+
+    open_stock, now_stock = snapshot(open_d), snapshot(dates[-1])
+
+    # sales per SKU, city and day inside the ledger window (opening day exclusive, latest snapshot inclusive)
+    sw = sd[(sd.dt > t_open) & (sd.dt <= t0)].assign(k=lambda x: x["City"].map(_loc))
+    sales = {}
+    for (sku, ck, day), q in sw.groupby(["SKU ID", "k", "dt"])["Quantity"].sum().items():
+        sales.setdefault((sku, ck), {})[pd.Timestamp(day).normalize()] = float(q)
+    # run rate: last 7 sales days up to the latest sales day
+    lo7 = sales_to - pd.Timedelta(days=RTV_WINDOW - 1)
+    r7 = sd[sd.dt >= lo7].assign(k=lambda x: x["City"].map(_loc)).groupby(["SKU ID", "k"])["Quantity"].sum() / RTV_WINDOW
+    rate = r7.to_dict()
     for c in sd["City"].dropna().unique():
         disp.setdefault(_loc(c), c)
 
-    onhand = {}
-    snap = inv[(inv["date"] == dates[-1]) & inv["sku_id"].isin(pids)] if dates else inv.iloc[:0]
-    for r in snap.itertuples():
-        k = (r.sku_id, _loc(r.location)); disp.setdefault(k[1], r.location)
-        onhand[k] = onhand.get(k, 0.0) + max(0.0, float(r.stock))
-
-    g = grn[grn["sku_id"].isin(pids) & (pd.to_numeric(grn["grn_qty"], errors="coerce").fillna(0) > 0)].copy()
-    g["day"] = pd.to_datetime(g["grn_date"], errors="coerce").dt.normalize()
-    g["cost_price"] = pd.to_numeric(g["cost_price"], errors="coerce").fillna(0.0)
-    g["grn_qty"] = pd.to_numeric(g["grn_qty"], errors="coerce").fillna(0.0)
-    g = g[g["day"].notna() & (g["day"] <= t0)].sort_values("day")
-    recs = {}                                   # (sku, city key) -> [(receipt day, qty, cost)] oldest first
-    for r in g.itertuples():
+    # GRN receipts after the opening snapshot, by SKU, city and day (GRN store names mapped to cities)
+    g_all = grn[grn["sku_id"].isin(pids) & (pd.to_numeric(grn["grn_qty"], errors="coerce").fillna(0) > 0)].copy()
+    g_all["day"] = pd.to_datetime(g_all["grn_date"], errors="coerce").dt.normalize()
+    g_all["cost_price"] = pd.to_numeric(g_all["cost_price"], errors="coerce").fillna(0.0)
+    g_all["grn_qty"] = pd.to_numeric(g_all["grn_qty"], errors="coerce").fillna(0.0)
+    g_all = g_all[g_all["day"].notna()]
+    avg_cost = {s: float((x.cost_price * x.grn_qty).sum() / x.grn_qty.sum()) if x.grn_qty.sum() else 0.0
+                for s, x in g_all.groupby("sku_id")}
+    recs = {}
+    for r in g_all[(g_all.day > t_open) & (g_all.day <= t0)].itertuples():
         city = _grn_city(r.location)
         k = (r.sku_id, _loc(city)); disp.setdefault(k[1], city)
-        recs.setdefault(k, []).append((r.day, float(r.grn_qty), float(r.cost_price)))
-    avg_cost = {s: float((x.cost_price * x.grn_qty).sum() / x.grn_qty.sum()) if x.grn_qty.sum() else 0.0
-                for s, x in g.groupby("sku_id")}
-    latest_cost = {s: float(x.cost_price.iloc[-1]) for s, x in g.groupby("sku_id")}
+        recs.setdefault(k, {}).setdefault(r.day, []).append((float(r.grn_qty), float(r.cost_price)))
 
-    keys = set(onhand) | {k for k, v in rate.items() if v > 0}
-    total_rate = sum(v for v in rate.values() if v > 0)
-    share = {k: rate.get(k, 0.0) / total_rate for k in keys} if total_rate > 0 else {}
-    unallocated = 0.0 if total_rate > 0 or not supply else float(supply)
-
+    keys = set(open_stock) | set(now_stock) | set(recs) | set(sales) | {k for k, v in rate.items() if v > 0}
     out = []
     for key in keys:
         sku, ck = key
         cost_avg = avg_cost.get(sku, 0.0)
-        bats, left = [], onhand.get(key, 0.0)
-        for day, q, c in reversed(recs.get(key, [])):          # newest receipts first
-            if left <= 1e-9:
-                break
-            take = min(left, q)
-            left -= take
-            bats.append({"day": day, "exp": day + pd.Timedelta(days=life), "qty": take, "cost": c})
-        if left > 1e-9:                                         # stock with no GRN record: assumed received today
-            bats.append({"day": t0, "exp": t0 + pd.Timedelta(days=life), "qty": left, "cost": cost_avg})
-        nogrn = left if left > 1e-9 else 0.0
-        planned = share.get(key, 0.0) * float(supply or 0)
-        if planned > 0:
-            bats.append({"day": sup_day, "exp": sup_day + pd.Timedelta(days=life), "qty": planned,
-                         "cost": latest_cost.get(sku, cost_avg)})
-        r_day = float(rate.get(key, 0.0))
+        cur = []                                               # live batches, oldest first
+        if open_stock.get(key, 0.0) > 1e-9:
+            cur.append({"exp": t_open + pd.Timedelta(days=life), "qty": open_stock[key], "cost": cost_avg})
+        rtv_real, sold_win, grn_win = {}, 0.0, 0.0             # written off in the window: date -> [units, value]
+        for day in pd.date_range(t_open + pd.Timedelta(days=1), t0):
+            for q, c in recs.get(key, {}).get(day, []):
+                cur.append({"exp": day + pd.Timedelta(days=life), "qty": q, "cost": c})
+                grn_win += q
+            keep = []
+            for b in cur:
+                if b["exp"] <= day:                             # RTV date reached: what is left is written off
+                    if b["qty"] > 1e-9:
+                        rec = rtv_real.setdefault(b["exp"], [0.0, 0.0])
+                        rec[0] += b["qty"]; rec[1] += b["qty"] * b["cost"]
+                else:
+                    keep.append(b)
+            cur, need = keep, sales.get(key, {}).get(day, 0.0)
+            for b in cur:                                       # sell the oldest stock first
+                if need <= 1e-9:
+                    break
+                take = min(b["qty"], need)
+                b["qty"] -= take; need -= take; sold_win += take
+            cur = [b for b in cur if b["qty"] > 1e-9]
+        ledger = sum(b["qty"] for b in cur)
 
-        rtv, sold = {}, 0.0                                     # expiry date -> [units, value]
-        if bats:
-            pending = sorted(bats, key=lambda b: b["day"])
-            end = max(max(b["exp"] for b in bats), t0)     # batches already past expiry are settled on the snapshot date
-            cur, day = [], t0
-            while day <= end:
-                while pending and pending[0]["day"] <= day:
-                    cur.append(pending.pop(0))
+        # forward projection of what is on hand, at the current rate, oldest first
+        r_day = float(rate.get(key, 0.0))
+        rtv_proj = {}
+        if cur:
+            end = max(b["exp"] for b in cur)
+            day = t0 + pd.Timedelta(days=1)
+            proj_cur = [dict(b) for b in cur]
+            while day <= end and proj_cur:
                 keep = []
-                for b in cur:
-                    if b["exp"] <= day:                         # expired: whatever is left goes back as RTV
+                for b in proj_cur:
+                    if b["exp"] <= day:
                         if b["qty"] > 1e-9:
-                            d = max(b["exp"], t0)
-                            rec = rtv.setdefault(d, [0.0, 0.0])
+                            rec = rtv_proj.setdefault(b["exp"], [0.0, 0.0])
                             rec[0] += b["qty"]; rec[1] += b["qty"] * b["cost"]
                     else:
                         keep.append(b)
-                cur, need = keep, r_day
-                for b in cur:                                   # sell FIFO
+                proj_cur, need = keep, r_day
+                for b in proj_cur:
                     if need <= 1e-9:
                         break
                     take = min(b["qty"], need)
-                    b["qty"] -= take; need -= take; sold += take
-                cur = [b for b in cur if b["qty"] > 1e-9]
+                    b["qty"] -= take; need -= take
+                proj_cur = [b for b in proj_cur if b["qty"] > 1e-9]
                 day += pd.Timedelta(days=1)
-        if not (onhand.get(key) or planned or rtv or r_day):
+
+        if not (open_stock.get(key) or now_stock.get(key) or grn_win or sold_win or rtv_real or rtv_proj or r_day):
             continue
-        rtv_u = sum(v[0] for v in rtv.values())
-        rtv_v = sum(v[1] for v in rtv.values())
-        rtv7 = sum(v[0] for d, v in rtv.items() if d < t0 + pd.Timedelta(days=7))
-        out.append(dict(sku=sku, city=disp.get(ck, ck), onhand=onhand.get(key, 0.0), rate=r_day, planned=planned, rtv=rtv_u,
-                        rtv_val=rtv_v, rtv7=rtv7, first=min(rtv).strftime("%Y-%m-%d") if rtv else "", sold=sold,
-                        nogrn=nogrn, now=rtv.get(t0, [0.0])[0], dates={d.strftime("%Y-%m-%d"): v for d, v in rtv.items()}))
+        real_u = sum(v[0] for v in rtv_real.values()); real_v = sum(v[1] for v in rtv_real.values())
+        proj_u = sum(v[0] for v in rtv_proj.values()); proj_v = sum(v[1] for v in rtv_proj.values())
+        soon = [(d, v) for d, v in rtv_proj.items() if d < t0 + pd.Timedelta(days=7)]
+        out.append(dict(sku=sku, city=disp.get(ck, ck), open=open_stock.get(key, 0.0), grn=grn_win, sold=sold_win,
+                        ledger=ledger, snap=now_stock.get(key, 0.0), rate=r_day, real=real_u, real_val=real_v,
+                        proj=proj_u, proj_val=proj_v, first=min(rtv_proj).strftime("%Y-%m-%d") if rtv_proj else "",
+                        rtv7=sum(v[0] for d, v in soon), rtv7_val=sum(v[1] for d, v in soon),
+                        dates={d.strftime("%Y-%m-%d"): v for d, v in rtv_proj.items()}))
+
+    fields = ("open", "grn", "sold", "ledger", "snap", "rate", "real", "real_val", "proj", "proj_val", "rtv7", "rtv7_val")
 
     def agg(keyf):
         acc = {}
         for o in out:
-            a = acc.setdefault(keyf(o), dict(onhand=0.0, rate=0.0, planned=0.0, rtv=0.0, rtv_val=0.0, rtv7=0.0, rtv7_val=0.0,
-                                              sold=0.0, nogrn=0.0, now=0.0, first="", cities=set(), skus=set(), n_rtv=0))
-            for x in ("onhand", "rate", "planned", "rtv", "rtv_val", "rtv7", "sold", "nogrn", "now"):
+            a = acc.setdefault(keyf(o), dict({x: 0.0 for x in fields}, first="", n=0, cities=set(), skus=set()))
+            for x in fields:
                 a[x] += o[x]
-            if o["rtv"] > 1e-9:
-                a["n_rtv"] += 1
+            if o["proj"] > 1e-9:
+                a["n"] += 1
                 a["first"] = min(a["first"] or o["first"], o["first"])
             a["cities"].add(o["city"]); a["skus"].add(o["sku"])
         return acc
 
-    bysku = agg(lambda o: o["sku"])
-    bycity = agg(lambda o: o["city"])
     sku_rows = []
-    for s, a in bysku.items():
-        cover = a["onhand"] / a["rate"] if a["rate"] > 0 else None
-        sku_rows.append([s, str(names.get(s, s)), round(a["onhand"], 1), round(a["rate"], 2), round(a["planned"], 1),
-                         round(a["rtv"], 1), round(a["rtv_val"], 0), a["first"], round(a["rtv7"], 1), a["n_rtv"],
-                         round(cover, 1) if cover is not None else None, round(a["now"], 1), round(a["sold"], 1)])
+    for s, a in agg(lambda o: o["sku"]).items():
+        cover = a["ledger"] / a["rate"] if a["rate"] > 0 else None
+        sku_rows.append([s, str(names.get(s, s)), round(a["open"], 1), round(a["grn"], 1), round(a["sold"], 1),
+                         round(a["ledger"], 1), round(a["snap"], 1), round(a["snap"] - a["ledger"], 1), round(a["rate"], 2),
+                         round(a["real"], 1), round(a["proj"], 1), round(a["proj_val"], 0), a["first"], round(a["rtv7"], 1),
+                         a["n"], round(cover, 1) if cover is not None else None])
     city_rows = []
-    for c, a in bycity.items():
-        city_rows.append([c, round(a["onhand"], 1), round(a["rate"], 2), round(a["planned"], 1), round(a["rtv"], 1),
-                          round(a["rtv_val"], 0), a["first"], round(a["rtv7"], 1), a["n_rtv"], len(a["skus"])])
+    for c, a in agg(lambda o: o["city"]).items():
+        city_rows.append([c, round(a["open"], 1), round(a["grn"], 1), round(a["sold"], 1), round(a["ledger"], 1),
+                          round(a["rate"], 2), round(a["real"], 1), round(a["proj"], 1), round(a["proj_val"], 0), a["first"],
+                          round(a["rtv7"], 1), len(a["skus"])])
     by_date = {}
     for o in out:
         for d, v in o["dates"].items():
             x = by_date.setdefault(d, [0.0, 0.0])
             x[0] += v[0]; x[1] += v[1]
-    row_rows = [[o["sku"], str(names.get(o["sku"], o["sku"])), o["city"], round(o["onhand"], 1), round(o["rate"], 2),
-                 round(o["planned"], 1), round(o["rtv"], 1), round(o["rtv_val"], 0), o["first"], round(o["rtv7"], 1),
-                 round(o["now"], 1), round(o["sold"], 1), round(o["nogrn"], 1)]
-                for o in sorted(out, key=lambda o: (-o["rtv_val"], o["sku"], o["city"])) if o["rtv"] > 1e-9 or o["onhand"] > 1e-9 or o["planned"] > 1e-9]
+    row_rows = [[o["sku"], str(names.get(o["sku"], o["sku"])), o["city"], round(o["open"], 1), round(o["grn"], 1),
+                 round(o["sold"], 1), round(o["ledger"], 1), round(o["snap"], 1), round(o["snap"] - o["ledger"], 1),
+                 round(o["rate"], 2), round(o["real"], 1), round(o["real_val"], 0), round(o["proj"], 1), round(o["proj_val"], 0),
+                 o["first"], round(o["rtv7"], 1)]
+                for o in sorted(out, key=lambda o: (-o["proj_val"], o["sku"], o["city"]))
+                if max(o["open"], o["ledger"], o["snap"], o["proj"], o["real"]) > 0.5]
     tot = lambda k: round(sum(o[k] for o in out), 1)
-    return dict(asOf=t0.strftime("%Y-%m-%d"), salesTo=sales_to.strftime("%Y-%m-%d"), window=RTV_WINDOW, life=life,
-                supply=float(supply or 0), supplyDate=sup_day.strftime("%Y-%m-%d"), unallocated=round(unallocated, 1),
-                totals=dict(onhand=tot("onhand"), rate=round(sum(o["rate"] for o in out), 2), planned=tot("planned"), rtv=tot("rtv"),
-                            rtv_val=round(sum(o["rtv_val"] for o in out), 0), rtv7=tot("rtv7"),
-                            rtv7_val=round(sum(o["rtv_val"] * (o["rtv7"] / o["rtv"]) for o in out if o["rtv"] > 1e-9), 0),
-                            sold=tot("sold"), now=tot("now"), nogrn=tot("nogrn"),
-                            skus=len({o["sku"] for o in out if o["rtv"] > 1e-9}), cities=len({o["city"] for o in out if o["rtv"] > 1e-9})),
-                skus=sorted(sku_rows, key=lambda r: -r[6]), cities=sorted(city_rows, key=lambda r: -r[5]),
+    return dict(asOf=t0.strftime("%Y-%m-%d"), openDate=t_open.strftime("%Y-%m-%d"), salesTo=sales_to.strftime("%Y-%m-%d"),
+                window=RTV_WINDOW, life=life,
+                totals=dict(open=tot("open"), grn=tot("grn"), sold=tot("sold"), ledger=tot("ledger"), snap=tot("snap"),
+                            gap=round(tot("snap") - tot("ledger"), 1), rate=round(sum(o["rate"] for o in out), 2),
+                            real=tot("real"), real_val=round(sum(o["real_val"] for o in out), 0),
+                            proj=tot("proj"), proj_val=round(sum(o["proj_val"] for o in out), 0),
+                            rtv7=tot("rtv7"), rtv7_val=round(sum(o["rtv7_val"] for o in out), 0),
+                            skus=len({o["sku"] for o in out if o["proj"] > 1e-9}), cities=len({o["city"] for o in out if o["proj"] > 1e-9})),
+                skus=sorted(sku_rows, key=lambda r: -r[11]), cities=sorted(city_rows, key=lambda r: -r[8]),
                 rows=row_rows, byDate=sorted([d, round(v[0], 1), round(v[1], 0)] for d, v in by_date.items()))
 
 
@@ -1439,12 +1474,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json(city_sales(g("from"), g("to")))
             if route == "/api/rtv":
                 g = lambda k: q.get(k, [""])[0].strip()
-                life, supply = int(g("life") or RTV_LIFE), float(g("supply") or 0)
-                if g("supplyDate"):
-                    datetime.date.fromisoformat(g("supplyDate"))
-                if not 1 <= life <= 60 or supply < 0:
-                    raise ValueError("life must be 1 to 60 days and supply not negative")
-                return self._json(rtv_payload(life, supply, g("supplyDate") or None))
+                life = int(g("life") or RTV_LIFE)
+                start = g("start") or "2026-11-28"
+                datetime.date.fromisoformat(start)
+                if not 1 <= life <= 60:
+                    raise ValueError("life must be 1 to 60 days")
+                return self._json(rtv_payload(life, start))
             if route == "/api/citytop":
                 g = lambda k: q.get(k, [""])[0].strip()
                 for k in ("from", "to"):

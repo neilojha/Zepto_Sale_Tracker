@@ -366,13 +366,12 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
 </div>
 
 <div class="tab" id="t-rtv" hidden>
-  <div class="tool" style="margin-top:16px"><span>Shelf life from GRN</span>
-    <select id="rtvLife" aria-label="Shelf life in days from GRN"><option value="15">15 days</option><option value="13">13 days</option></select>
-    <span>Planned plant supply</span><input type="number" id="rtvSup" min="0" step="100" value="7000" aria-label="Planned supply, units" style="width:110px">
-    <span>arriving</span><input type="date" id="rtvSupDate" aria-label="Arrival date of the planned supply">
+  <div class="tool" style="margin-top:16px"><span>RTV after GRN</span>
+    <select id="rtvLife" aria-label="Days from GRN to RTV"><option value="13">13 days</option><option value="15">15 days</option></select>
+    <span>Count from the stock snapshot on or before</span><input type="date" id="rtvStart" aria-label="Opening snapshot date" value="2026-11-28">
     <button class="btn" id="rtvDl" type="button">Download SKU x city (CSV)</button></div>
   <div class="note" id="rtvNote" role="status" style="margin-top:8px"></div>
-  <section style="margin-top:14px"><h2>1. Pan-India: plant RTV by SKU</h2>
+  <section style="margin-top:14px"><h2>1. Pan-India: plant stock that will be RTV</h2>
     <div class="kpis" id="rtvKpis"></div>
     <div class="chart"><canvas id="rtvDateC" role="img" aria-label="RTV units by expiry date"></canvas></div>
     <div class="note" style="margin:6px 0">Click a SKU to see where its RTV sits in panel 2.</div>
@@ -380,7 +379,7 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <section style="margin-top:18px"><h2>2. Cities where RTV is high <span class="note" id="rtvScope"></span></h2>
     <div class="chart"><canvas id="rtvCityC" role="img" aria-label="RTV value by city"></canvas></div>
     <div class="tscroll" id="rtvCities" style="margin-top:8px"></div></section>
-  <section style="margin-top:18px"><h2>3. Flagged: stock expiring within 7 days</h2>
+  <section style="margin-top:18px"><h2>3. Flags: act within 7 days (liquidate or plan)</h2>
     <div class="tscroll" id="rtvFlags"></div></section>
 </div>
 <div class="tab" id="t-act" hidden>
@@ -2359,51 +2358,54 @@ function fillActForm(a){
   $("afExp").value=a.expected_impact||a.exp||"";$("afOwner").value=a.owner||"";$("afDue").value=a.due_date||"";
   $("afStatus").value=a.status||"Open";$("afAct").value=a.actual_impact||"";$("afLearn").value=a.learning||"";$("afMsg").textContent="";
 }
-// ---------- RTV: plant stock that expires before it sells ----------
+// ---------- RTV: plant stock ledger (opening + GRN - sales), write-offs and what will be RTV ----------
 let RV={data:null,key:"",sku:""};
-const rtvKey=()=>[$("rtvLife").value,$("rtvSup").value||0,$("rtvSupDate").value].join("|");
+const rtvKey=()=>[$("rtvLife").value,$("rtvStart").value].join("|");
 async function rtvLoad(){
   const k=rtvKey();if(RV.data&&RV.key===k)return RV.data;
-  const sd=$("rtvSupDate").value,r=await fetch(`/api/rtv?life=${$("rtvLife").value}&supply=${encodeURIComponent($("rtvSup").value||0)}${sd?"&supplyDate="+sd:""}`);
+  const r=await fetch(`/api/rtv?life=${$("rtvLife").value}&start=${$("rtvStart").value}`);
   if(!r.ok)throw new Error("HTTP "+r.status);
   RV.data=await r.json();RV.key=k;return RV.data;
 }
 function drawRtv(){
-  if(!$("rtvSupDate").value)$("rtvSupDate").value=new Date().toISOString().slice(0,10);
+  if(!$("rtvStart").value)$("rtvStart").value="2026-11-28";
   if(RV.data&&RV.key===rtvKey())return renderRtv(RV.data);
-  $("rtvNote").textContent="Working out RTV from the stock snapshot, GRN receipts and sales...";
+  $("rtvNote").textContent="Working out the stock ledger from the snapshots, GRN receipts and sales...";
   rtvLoad().then(d=>{if(TAB==="rtv")renderRtv(d)}).catch(e=>{$("rtvNote").textContent="Could not load RTV: "+e.message});
 }
 function renderRtv(d){
   const T=d.totals,lakh=v=>"₹"+(v/1e5).toFixed(2)+" lakh",bad=css("--bad"),sel=RV.sku,skuName=sel?((d.skus.find(s=>s[0]===sel)||[])[1]||""):"";
-  const supTxt=d.supply?`${num(d.supply)} units arriving ${fd(d.supplyDate)}, spread over cities by sales share`:"no planned supply";
-  $("rtvNote").textContent=`Stock as of ${fd(d.asOf)}. Sales run at the last ${d.window} sales days' average (to ${fd(d.salesTo)}). Each GRN receipt expires ${d.life} days after its GRN date. Stock on hand is matched to the newest receipts; sales take the oldest receipt first; what is still on the shelf on its expiry date is RTV, valued at GRN cost. Planned supply: ${supTxt}.${d.unallocated?` ${num(d.unallocated)} planned units could not be placed (no sales to spread them over).`:""} "No GRN record" stock is taken as received on ${fd(d.asOf)}, so it expires on the same date as a fresh batch.`;
-  $("rtvKpis").innerHTML=kpi("Plant stock now",num(T.onhand)+" units",`${num(T.rate)} sales a day · ${T.skus} SKUs`)
-    +kpi("Planned supply",num(T.planned)+" units",d.supply?`arrives ${fd(d.supplyDate)}`:"none entered")
-    +kpi("RTV expected",num(T.rtv)+" units",`${lakh(T.rtv_val)} at GRN cost · ${T.cities} cities`,bad)
-    +kpi("Expiring in 7 days",num(T.rtv7)+" units",`${lakh(T.rtv7_val)} · by ${fd(addDays(d.asOf,6))}`,T.rtv7>0.5?bad:"")
-    +kpi("Expiring today",num(T.now)+" units",`stock already past its shelf life`)
-    +kpi("No GRN record",num(T.nogrn)+" units",`on hand with no receipt on file, included in RTV`);
+  $("rtvNote").textContent=`Ledger from the ${fd(d.openDate)} snapshot to ${fd(d.asOf)}: opening stock + GRN receipts − sales each day. Sales take the oldest stock first, so the newest receipts stay on the shelf. Each batch is RTV ${d.life} days after its GRN date; stock still on hand on that date is written off. The ledger ends at ${num(T.ledger)} units against ${num(T.snap)} in the ${fd(d.asOf)} snapshot (difference ${num(T.gap)}). Projection: stock on hand sells at the last ${d.window} sales days' rate (to ${fd(d.salesTo)}).`;
+  $("rtvKpis").innerHTML=kpi("Opening stock",num(T.open)+" units",`snapshot ${fd(d.openDate)}`)
+    +kpi("Received since",num(T.grn)+" units",`GRN receipts after the snapshot`)
+    +kpi("Sold since",num(T.sold)+" units",`oldest stock first`)
+    +kpi("Stock on hand",num(T.ledger)+" units",`ledger · snapshot ${num(T.snap)}`)
+    +kpi("Already RTV",num(T.real)+" units",`${lakh(T.real_val)} written off since ${fd(d.openDate)}`,T.real>0.5?bad:"")
+    +kpi("RTV at current rate",num(T.proj)+" units",`${lakh(T.proj_val)} · ${T.skus} SKUs, ${T.cities} cities`,bad)
+    +kpi("Act within 7 days",num(T.rtv7)+" units",`${lakh(T.rtv7_val)} reaches RTV by ${fd(addDays(d.asOf,6))}`,T.rtv7>0.5?bad:"");
   mk("rtvDateC",{type:"bar",data:{labels:d.byDate.map(x=>fd(x[0])),datasets:[{label:"RTV units",data:d.byDate.map(x=>x[1]),backgroundColor:bad,borderRadius:3}]},
     options:{plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:gridC()},border:{display:false},beginAtZero:true}}}});
-  const flag=r=>r[8]>0.5?`<span class="tag" style="color:${bad}">Expiring in 7 days</span>`:r[5]>0.5?`<span class="tag">RTV later</span>`:`<span class="tag">OK</span>`;
-  const skuRows=d.skus.filter(r=>r[2]>0.5||r[4]>0.5||r[5]>0.5);
-  $("rtvSkus").innerHTML=`<table><thead><tr><th class="l">SKU</th><th>On hand</th><th>Sales a day</th><th>Days of cover</th><th>Planned</th><th>RTV units</th><th>RTV value</th><th>First RTV</th><th>Within 7 days</th><th>Cities with RTV</th><th class="l">Flag</th></tr></thead><tbody>`+
-    (skuRows.length?skuRows.map(r=>`<tr data-sku="${esc(r[0])}" style="cursor:pointer${r[0]===sel?";background:var(--soft,#f5f5f5)":""}"><td class="n">${esc(r[1])}</td><td>${num(r[2])}</td><td>${r[3].toFixed(1)}</td><td>${r[10]==null?"–":r[10].toFixed(1)}</td><td>${num(r[4])}</td><td>${num(r[5])}</td><td>${lakh(r[6])}</td><td>${r[7]?fd(r[7]):"–"}</td><td>${num(r[8])}</td><td>${r[9]}</td><td class="l">${flag(r)}</td></tr>`).join(""):'<tr><td colspan="11">No plant stock or sales in the snapshot.</td></tr>')+`</tbody></table>`;
+  // sku row: [sku,name,opening,received,sold,on hand,snapshot,gap,rate,already RTV,RTV units,RTV value,first RTV,within 7 days,cities,cover]
+  const flag=r=>r[13]>0.5?`<span class="tag" style="color:${bad}">Act within 7 days</span>`:r[10]>0.5?`<span class="tag">RTV in 8 to ${d.life} days</span>`:`<span class="tag">OK</span>`;
+  const skuRows=d.skus.filter(r=>r[2]>0.5||r[5]>0.5||r[10]>0.5);
+  $("rtvSkus").innerHTML=`<table><thead><tr><th class="l">SKU</th><th>Opening</th><th>Received</th><th>Sold</th><th>On hand</th><th>Days of cover</th><th>Already RTV</th><th>RTV at current rate</th><th>RTV value</th><th>First RTV</th><th>Within 7 days</th><th>Cities</th><th class="l">Flag</th></tr></thead><tbody>`+
+    (skuRows.length?skuRows.map(r=>`<tr data-sku="${esc(r[0])}" style="cursor:pointer${r[0]===sel?";background:var(--soft,#f5f5f5)":""}"><td class="n">${esc(r[1])}</td><td>${num(r[2])}</td><td>${num(r[3])}</td><td>${num(r[4])}</td><td>${num(r[5])}</td><td>${r[15]==null?"–":r[15].toFixed(1)}</td><td>${num(r[9])}</td><td>${num(r[10])}</td><td>${lakh(r[11])}</td><td>${r[12]?fd(r[12]):"–"}</td><td>${num(r[13])}</td><td>${r[14]}</td><td class="l">${flag(r)}</td></tr>`).join(""):'<tr><td colspan="13">No plant stock or sales in the window.</td></tr>')+`</tbody></table>`;
+  // city row: [sku-city lines] -> aggregated per city
+  // rows: [sku,name,city,opening,received,sold,on hand,snapshot,gap,rate,already RTV,already RTV value,RTV units,RTV value,first RTV,within 7 days]
   let cities;
   if(sel){
-    const m={};d.rows.filter(r=>r[0]===sel).forEach(r=>{const o=m[r[2]]??={city:r[2],onhand:0,rate:0,planned:0,rtv:0,rtv_val:0,first:"",rtv7:0,n:0};
-      o.onhand+=r[3];o.rate+=r[4];o.planned+=r[5];o.rtv+=r[6];o.rtv_val+=r[7];o.rtv7+=r[9];if(r[6]>0.5){o.n=1;if(!o.first||r[8]<o.first)o.first=r[8]}});
+    const m={};d.rows.filter(r=>r[0]===sel).forEach(r=>{const o=m[r[2]]??={city:r[2],open:0,grn:0,sold:0,ledger:0,rate:0,real:0,proj:0,proj_val:0,first:"",rtv7:0,n:0};
+      o.open+=r[3];o.grn+=r[4];o.sold+=r[5];o.ledger+=r[6];o.rate+=r[9];o.real+=r[10];o.proj+=r[12];o.proj_val+=r[13];o.rtv7+=r[15];if(r[12]>0.5){o.n=1;if(!o.first||r[14]<o.first)o.first=r[14]}});
     cities=Object.values(m);
-  }else cities=d.cities.map(r=>({city:r[0],onhand:r[1],rate:r[2],planned:r[3],rtv:r[4],rtv_val:r[5],first:r[6],rtv7:r[7],n:r[8]}));
-  cities=cities.filter(o=>o.rtv>0.5||o.onhand>0.5).sort((a,b)=>b.rtv_val-a.rtv_val);
-  const top=cities.filter(o=>o.rtv>0.5).slice(0,15);
+  }else cities=d.cities.map(r=>({city:r[0],open:r[1],grn:r[2],sold:r[3],ledger:r[4],rate:r[5],real:r[6],proj:r[7],proj_val:r[8],first:r[9],rtv7:r[10],n:r[11]}));
+  cities=cities.filter(o=>o.ledger>0.5||o.proj>0.5||o.real>0.5).sort((a,b)=>b.proj_val-a.proj_val);
+  const top=cities.filter(o=>o.proj>0.5).slice(0,15);
   $("rtvScope").textContent=sel?`for ${skuName} (click the SKU again in panel 1 to show all)`:"all plant SKUs";
-  mk("rtvCityC",{type:"bar",data:{labels:top.map(o=>o.city),datasets:[{label:"RTV value",data:top.map(o=>Math.round(o.rtv_val)),backgroundColor:bad,borderRadius:3}]},
+  mk("rtvCityC",{type:"bar",data:{labels:top.map(o=>o.city),datasets:[{label:"RTV at current rate",data:top.map(o=>Math.round(o.proj_val)),backgroundColor:bad,borderRadius:3}]},
     options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>lakh(c.raw)}}},scales:{x:{grid:{color:gridC()},border:{display:false},beginAtZero:true},y:{grid:{display:false}}}}});
-  $("rtvCities").innerHTML=cities.length?`<table><thead><tr><th class="l">City</th><th>On hand</th><th>Sales a day</th><th>Planned</th><th>RTV units</th><th>RTV value</th><th>First RTV</th><th>Within 7 days</th><th>SKUs with RTV</th></tr></thead><tbody>${cities.map(o=>`<tr><td class="l">${esc(o.city)}</td><td>${num(o.onhand)}</td><td>${o.rate.toFixed(1)}</td><td>${num(o.planned)}</td><td>${num(o.rtv)}</td><td>${lakh(o.rtv_val)}</td><td>${o.first?fd(o.first):"–"}</td><td>${num(o.rtv7)}</td><td>${o.n}</td></tr>`).join("")}</tbody></table>`:'<div class="note">No city has stock or sales for this selection.</div>';
-  const flags=d.rows.filter(r=>r[9]>0.5).sort((a,b)=>a[8]<b[8]?-1:a[8]>b[8]?1:b[9]-a[9]);
-  $("rtvFlags").innerHTML=flags.length?`<div class="note" style="margin-bottom:6px">${num(T.rtv7)} units across ${flags.length} SKU-city lines reach their expiry by ${fd(addDays(d.asOf,6))}.</div><table><thead><tr><th class="l">First RTV</th><th class="l">SKU</th><th class="l">City</th><th>On hand</th><th>Sales a day</th><th>Expiring in 7 days</th><th>RTV value</th></tr></thead><tbody>${flags.slice(0,60).map(r=>`<tr><td class="l">${fd(r[8])}</td><td class="l">${esc(r[1])}</td><td class="l">${esc(r[2])}</td><td>${num(r[3])}</td><td>${r[4].toFixed(1)}</td><td>${num(r[9])}</td><td>${lakh(r[7])}</td></tr>`).join("")}</tbody></table>${flags.length>60?`<div class="note">Showing 60 of ${flags.length}. Download the CSV for all.</div>`:""}`:'<div class="note">Nothing reaches its expiry in the next 7 days.</div>';
+  $("rtvCities").innerHTML=cities.length?`<table><thead><tr><th class="l">City</th><th>Opening</th><th>Received</th><th>Sold</th><th>On hand</th><th>Sales a day</th><th>Already RTV</th><th>RTV at current rate</th><th>RTV value</th><th>First RTV</th><th>Within 7 days</th><th>SKUs with RTV</th></tr></thead><tbody>${cities.map(o=>`<tr><td class="l">${esc(o.city)}</td><td>${num(o.open)}</td><td>${num(o.grn)}</td><td>${num(o.sold)}</td><td>${num(o.ledger)}</td><td>${o.rate.toFixed(1)}</td><td>${num(o.real)}</td><td>${num(o.proj)}</td><td>${lakh(o.proj_val)}</td><td>${o.first?fd(o.first):"–"}</td><td>${num(o.rtv7)}</td><td>${o.n}</td></tr>`).join("")}</tbody></table>`:'<div class="note">No city has stock or sales for this selection.</div>';
+  const flags=d.rows.filter(r=>r[15]>0.5).sort((a,b)=>a[14]<b[14]?-1:a[14]>b[14]?1:b[15]-a[15]);
+  $("rtvFlags").innerHTML=flags.length?`<div class="note" style="margin-bottom:6px">${num(T.rtv7)} units across ${flags.length} SKU-city lines reach RTV by ${fd(addDays(d.asOf,6))}. Liquidate these or plan the sell-through now.</div><table><thead><tr><th class="l">First RTV</th><th class="l">SKU</th><th class="l">City</th><th>On hand</th><th>Sales a day</th><th>Within 7 days</th><th>RTV value</th></tr></thead><tbody>${flags.slice(0,60).map(r=>`<tr><td class="l">${fd(r[14])}</td><td class="l">${esc(r[1])}</td><td class="l">${esc(r[2])}</td><td>${num(r[6])}</td><td>${r[9].toFixed(1)}</td><td>${num(r[15])}</td><td>${lakh(r[13])}</td></tr>`).join("")}</tbody></table>${flags.length>60?`<div class="note">Showing 60 of ${flags.length}. Download the CSV for all.</div>`:""}`:'<div class="note">Nothing reaches RTV in the next 7 days.</div>';
 }
 function drawAct(){
   const acts=GROW.actions,today=new Date().toISOString().slice(0,10);
@@ -2513,13 +2515,13 @@ $("clFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)upload
 $("ppFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadGrowth("perf",f)};
 $("poFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadPo(f,"po")};
 $("grnFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)uploadPo(f,"grn")};
-["rtvLife","rtvSup","rtvSupDate"].forEach(id=>$(id).onchange=()=>{if(TAB==="rtv")draw()});
+["rtvLife","rtvStart"].forEach(id=>$(id).onchange=()=>{if(TAB==="rtv")draw()});
 $("rtvSkus").onclick=e=>{const tr=e.target.closest("tr[data-sku]");if(!tr)return;RV.sku=RV.sku===tr.dataset.sku?"":tr.dataset.sku;renderRtv(RV.data)};
 $("rtvDl").onclick=()=>{
   if(!RV.data)return;const q2=s=>'"'+String(s).replace(/"/g,'""')+'"';
-  const head="SKU ID,SKU,City,On hand,Sales a day,Planned supply,RTV units,RTV value (cost),First RTV date,RTV within 7 days,Already past shelf life,No GRN record\n";
-  const body=RV.data.rows.map(r=>[q2(r[0]),q2(r[1]),q2(r[2]),r[3],r[4],r[5],r[6],r[7],q2(r[8]),r[9],r[10],r[12]].join(",")).join("\n");
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+head+body],{type:"text/csv"}));a.download=`rtv_${RV.data.asOf}.csv`;a.click();
+  const head="SKU ID,SKU,City,Opening,Received,Sold,On hand (ledger),On hand (snapshot),Gap,Sales a day,Already RTV,Already RTV value,RTV at current rate,RTV value,First RTV date,Within 7 days\n";
+  const body=RV.data.rows.map(r=>[q2(r[0]),q2(r[1]),q2(r[2]),r[3],r[4],r[5],r[6],r[7],r[8],r[9],r[10],r[11],r[12],r[13],q2(r[14]),r[15]].join(",")).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\uFEFF"+head+body],{type:"text/csv"}));a.download=`rtv_${RV.data.asOf}.csv`;a.click();
 };
 $("poTat").onchange=e=>{const t=Math.round(+e.target.value);if(t>0&&t<=60){PO.tat=t;try{localStorage.setItem("zpotat",String(t))}catch(x){}}drawPo()};
 $("poFrom").onchange=e=>{PO.from=e.target.value;drawPo()};
