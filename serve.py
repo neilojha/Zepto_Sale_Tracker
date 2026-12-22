@@ -212,8 +212,8 @@ def rtv_payload(life=RTV_LIFE, start="2026-11-28"):
 
     open_stock, now_stock = snapshot(open_d), snapshot(dates[-1])
 
-    # sales per SKU, city and day inside the ledger window (opening day exclusive, latest snapshot inclusive)
-    sw = sd[(sd.dt > t_open) & (sd.dt <= t0)].assign(k=lambda x: x["City"].map(_loc))
+    # sales per SKU, city and day inside the ledger window (opening day exclusive, snapshot day excluded)
+    sw = sd[(sd.dt > t_open) & (sd.dt < t0)].assign(k=lambda x: x["City"].map(_loc))  # snapshot taken before the latest day's sales
     sales = {}
     for (sku, ck, day), q in sw.groupby(["SKU ID", "k", "dt"])["Quantity"].sum().items():
         sales.setdefault((sku, ck), {})[pd.Timestamp(day).normalize()] = float(q)
