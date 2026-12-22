@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zepto plants: management dashboard, 30 Nov to 6 Dec 2026</title>
+<meta name="claude:search" content="Zepto plants management dashboard week 30 Nov to 6 Dec 2026">
+<style>
+  :root{--ink:#1d2421;--mut:#5f6b66;--line:#e2e7e4;--bg:#f6f8f7;--card:#fff;--acc:#2f7d5b;--warn:#b5532a;--gold:#c08a12}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  header{background:var(--acc);color:#fff;padding:22px 28px}
+  header h1{margin:0;font-size:22px;font-weight:650}
+  header p{margin:4px 0 0;opacity:.9;font-size:14px}
+  main{max-width:1180px;margin:0 auto;padding:20px 22px 40px}
+  h2{font-size:17px;margin:0 0 10px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+  .grid{display:grid;gap:16px;grid-template-columns:1fr 1fr}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .kpi .l{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+  .kpi .v{font-size:24px;font-weight:650;margin-top:2px}
+  .kpi .s{font-size:13px;color:var(--mut)}
+  .up{color:var(--acc)} .down{color:var(--warn)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  th{font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase}
+  .note{font-size:13px;color:var(--mut);margin:0 0 10px}
+  .flag{background:#fff4ec;border:1px solid #f1c7ad;border-radius:8px;padding:10px 12px;font-size:14px;margin-bottom:14px}
+  .bar{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px}
+  .bar .n{width:92px;color:var(--mut);text-align:right}
+  .bar .t{flex:1;background:#eef2f0;border-radius:4px;height:14px;overflow:hidden}
+  .bar .f{height:100%;background:var(--acc)}
+  .bar .f.w{background:var(--warn)} .bar .f.g{background:var(--gold)}
+  .bar .x{width:70px;text-align:right;font-variant-numeric:tabular-nums}
+  ol.plan li{margin-bottom:8px}
+  .cave li{margin-bottom:5px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Zepto plants: management dashboard</h1>
+  <p>Ugaoo x Zepto. Week 30 Nov to 6 Dec 2026 (Mon to Sun), with the plan for 8 to 14 Dec. Prepared 8 Dec 2026.</p>
+</header>
+<main>
+
+<div class="kpis">
+  <div class="kpi"><div class="l">Plant units sold</div><div class="v">5,010</div><div class="s up">+122% vs 2,255 the week before</div></div>
+  <div class="kpi"><div class="l">Plant sales (GMV)</div><div class="v">₹15.15 L</div><div class="s up">+126% vs ₹6.70 L</div></div>
+  <div class="kpi"><div class="l">Plant stock received</div><div class="v">8,411</div><div class="s">+383% vs 1,741 units (₹14.14 L)</div></div>
+  <div class="kpi"><div class="l">Plant stock on hand</div><div class="v">6,393</div><div class="s">7 Dec snapshot</div></div>
+  <div class="kpi"><div class="l">RTV at risk by 14 Dec</div><div class="v">1,878</div><div class="s down">₹3.19 L. Model estimate, see caveats</div></div>
+  <div class="kpi"><div class="l">Open PO pipeline</div><div class="v">20,074</div><div class="s">units, 1,532 PO lines, about 4.0 weeks of sales</div></div>
+</div>
+
+<div class="flag"><b>Read the RTV figure with care.</b> The model's write-offs are about 2.7 times Zepto's own RTV export for the same period (842 plant units). The gap is mainly 2,216 units of opening stock with no city attached. Treat 1,878 units as an upper bound until the model is recalibrated.</div>
+
+<div class="grid">
+  <section>
+    <h2>Week on week: plant and non-plant</h2>
+    <table>
+      <tr><th>Measure</th><th>23 to 29 Nov</th><th>30 Nov to 6 Dec</th><th>Change</th></tr>
+      <tr><td>Plant units sold</td><td>2,255</td><td>5,010</td><td class="up">+122%</td></tr>
+      <tr><td>Plant sales (GMV)</td><td>₹6.70 L</td><td>₹15.15 L</td><td class="up">+126%</td></tr>
+      <tr><td>Plant SKUs selling</td><td>13</td><td>13</td><td>0</td></tr>
+      <tr><td>Plant stock received (units)</td><td>1,741</td><td>8,411</td><td class="up">+383%</td></tr>
+      <tr><td>Non-plant units sold</td><td>1,540</td><td>1,712</td><td class="up">+11%</td></tr>
+      <tr><td>Non-plant sales (GMV)</td><td>₹5.24 L</td><td>₹5.07 L</td><td class="down">-3%</td></tr>
+    </table>
+    <p class="note" style="margin-top:8px">Plant sales more than doubled, and plant stock received grew faster than sales. Non-plant sales were flat.</p>
+  </section>
+
+  <section>
+    <h2>Cities: who grew and who fell</h2>
+    <table>
+      <tr><th>Grew</th><th>Prior</th><th>Last</th><th>Change</th></tr>
+      <tr><td>Bengaluru</td><td>397</td><td>1,008</td><td class="up">+611</td></tr>
+      <tr><td>Mumbai</td><td>327</td><td>780</td><td class="up">+453</td></tr>
+      <tr><td>Hyderabad</td><td>184</td><td>612</td><td class="up">+428</td></tr>
+      <tr><td>Chennai</td><td>218</td><td>475</td><td class="up">+257</td></tr>
+    </table>
+    <table style="margin-top:12px">
+      <tr><th>Fell</th><th>Prior</th><th>Last</th><th>Change</th></tr>
+      <tr><td>Dehradun</td><td>58</td><td>32</td><td class="down">-26</td></tr>
+      <tr><td>Vijayawada</td><td>32</td><td>13</td><td class="down">-19</td></tr>
+      <tr><td>Coimbatore</td><td>27</td><td>16</td><td class="down">-11</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Top plant SKUs last week (units)</h2>
+    <div class="bar"><span class="n">Air Purifying Peace Lily</span><span class="t"><span class="f" style="width:100%"></span></span><span class="x">1,387</span></div>
+    <div class="bar"><span class="n">Jade Feng-Shui</span><span class="t"><span class="f" style="width:53.5%"></span></span><span class="x">742</span></div>
+    <div class="bar"><span class="n">Money Plant Golden</span><span class="t"><span class="f" style="width:48.5%"></span></span><span class="x">673</span></div>
+    <div class="bar"><span class="n">Philodendron Oxycardium</span><span class="t"><span class="f" style="width:40.6%"></span></span><span class="x">563</span></div>
+    <div class="bar"><span class="n">Two Layer Bamboo</span><span class="t"><span class="f" style="width:33.1%"></span></span><span class="x">459</span></div>
+    <p class="note" style="margin-top:8px">Full names are in the week review report.</p>
+  </section>
+
+  <section>
+    <h2>Days of cover by city (7 Dec)</h2>
+    <table>
+      <tr><th>City</th><th>Sales a day</th><th>On hand</th><th>Days of cover</th></tr>
+      <tr><td>Bengaluru</td><td>152</td><td>441</td><td class="down">2.9</td></tr>
+      <tr><td>Delhi</td><td>48</td><td>68</td><td class="down">1.4</td></tr>
+      <tr><td>Mumbai</td><td>105</td><td>989</td><td>9.4</td></tr>
+      <tr><td>Hyderabad</td><td>95</td><td>703</td><td>7.4</td></tr>
+    </table>
+    <p class="note" style="margin-top:8px">Bengaluru and Delhi are close to running out. Mumbai and Hyderabad are well stocked.</p>
+  </section>
+
+  <section>
+    <h2>Sonipat: stock is building, not selling</h2>
+    <p style="margin:0 0 8px;font-size:14px">Received 1,256 units since 17 Nov and sold 9. 649 units are on hand. The model projects 645 of them go to RTV.</p>
+    <table>
+      <tr><th>SKU (Sonipat)</th><th>On hand</th><th>Sales a day</th><th>RTV in 7 days</th></tr>
+      <tr><td>Air Purifying Peace Lily</td><td>101</td><td>0.1</td><td class="down">100</td></tr>
+      <tr><td>Jade Feng-Shui</td><td>89</td><td>0.3</td><td class="down">88</td></tr>
+      <tr><td>Philodendron Oxycardium</td><td>83</td><td>0.0</td><td class="down">83</td></tr>
+      <tr><td>Money Plant Golden</td><td>78</td><td>0.0</td><td class="down">78</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Out-of-stock visibility (plant SKUs)</h2>
+    <p class="note">Share of impressions that were out of stock, by day. Shares come from the raw rows, before removing 787 duplicate rows. 7 Dec is a partial day.</p>
+    <div class="bar"><span class="n">22 Nov</span><span class="t"><span class="f w" style="width:15.3%"></span></span><span class="x">15.3%</span></div>
+    <div class="bar"><span class="n">26 Nov</span><span class="t"><span class="f w" style="width:22.3%"></span></span><span class="x">22.3%</span></div>
+    <div class="bar"><span class="n">29 Nov</span><span class="t"><span class="f w" style="width:29.8%"></span></span><span class="x">29.8%</span></div>
+    <div class="bar"><span class="n">1 Dec</span><span class="t"><span class="f g" style="width:9.9%"></span></span><span class="x">9.9%</span></div>
+    <div class="bar"><span class="n">3 Dec</span><span class="t"><span class="f g" style="width:15.9%"></span></span><span class="x">15.9%</span></div>
+    <div class="bar"><span class="n">6 Dec</span><span class="t"><span class="f g" style="width:12.8%"></span></span><span class="x">12.8%</span></div>
+    <p class="note" style="margin-top:8px">The drop from 1 Dec is the same day the second file starts, and the store count rises. Confirm the coverage before reading it as a recovery.</p>
+  </section>
+
+  <section>
+    <h2>Cities with the most out-of-stock impressions</h2>
+    <table>
+      <tr><th>City</th><th>Out of stock</th><th>Share</th></tr>
+      <tr><td>Dehradun</td><td>3,061</td><td>18.0%</td></tr>
+      <tr><td>Vadodara</td><td>2,942</td><td>24.8%</td></tr>
+      <tr><td>Prayagraj</td><td>2,838</td><td class="down">33.0%</td></tr>
+      <tr><td>Agra</td><td>2,644</td><td>27.0%</td></tr>
+      <tr><td>Mysuru</td><td>2,530</td><td>26.6%</td></tr>
+      <tr><td>Kanpur</td><td>2,332</td><td class="down">29.9%</td></tr>
+      <tr><td>Warangal</td><td>1,647</td><td class="down">36.2%</td></tr>
+    </table>
+    <p class="note" style="margin-top:8px">Sonipat shows 20% out of stock, so its problem is excess stock, not shortage.</p>
+  </section>
+</div>
+
+<section>
+  <h2>Plan for 8 to 14 Dec</h2>
+  <ol class="plan">
+    <li><b>Restock fast cities now.</b> Bengaluru has 2.9 days of cover and Delhi 1.4. Raise or expedite POs for the top sellers there this week.</li>
+    <li><b>Stop feeding Sonipat.</b> Hold receipts and move stock to cities that are selling, before 13 Dec.</li>
+    <li><b>Liquidate flagged lines.</b> Work through the 123 SKU-city lines in the report, largest first, and plan sell-through or transfer for each.</li>
+    <li><b>Review the PO pipeline.</b> Cut or defer POs where cover is over 30 days, starting with Syngonium White with Mocca Ibiza Pot.</li>
+    <li><b>Check the cities that dropped.</b> Dehradun, Vijayawada and Coimbatore fell. Check availability and listings.</li>
+    <li><b>Restore ad data.</b> No ads report has been uploaded since 19 Oct, so ad spend cannot be judged.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Dry range: what we are doing next</h2>
+  <ul class="cave">
+    <li><b>Chippi</b> is being listed. It is in the pipeline and is expected to add to revenue in the near future.</li>
+    <li><b>Pre-existing dry SKUs</b>, mostly fertilizer, are due for approval next week.</li>
+    <li><b>NPI</b> (new product introductions) will bring new income.</li>
+  </ul>
+  <p class="note">Timing and volumes for these lines are not in the plant data above, which covers plants only.</p>
+</section>
+
+<section>
+  <h2>Caveats</h2>
+  <ul class="cave">
+    <li>RTV figures are a model, not Zepto's report. They are about 2.7 times Zepto's RTV export for the same period. Recalibration is pending.</li>
+    <li>Patna has receipts but no stock in any snapshot, so its figures may be wrong.</li>
+    <li>Plant stock received uses the GRN store, which includes about 466 units from 5 Dec that are not in the 5 Dec export. These need confirming.</li>
+    <li>Sales are to 6 Dec and validated against the Zepto portal (7,497 vs 7,507 units for the range, a 10-unit gap).</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>

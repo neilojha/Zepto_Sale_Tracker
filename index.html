@@ -230,6 +230,10 @@ footer{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid va
   <div class="grid">
     <section class="wide"><h2>Daily sales</h2><div class="note">Bars are each day. The line is the 7-day average, which smooths out spikes and shows the real direction.</div><div class="chart tall"><canvas id="cDaily" role="img" aria-label="Daily sales with 7-day average"></canvas></div></section>
 
+    <section class="wide"><h2>Sales value by category</h2><div class="note">Pick All, Plant or Non-plant, then a category to see its SKUs. Uses the dates and basis (GMV, units, LP or SP) selected above. Click a row to open that category.</div>
+      <div class="tool" style="margin:8px 0 10px"><div class="chips" id="ovSalesScope" role="group" aria-label="Plant or non-plant"><button data-s="all" aria-pressed="true">All</button><button data-s="plant" aria-pressed="false">Plant</button><button data-s="non" aria-pressed="false">Non-plant</button></div>
+        <span>Category</span><select id="ovSalesCat" aria-label="Category" style="max-width:280px"></select></div>
+      <div id="ovSalesOut"></div></section>
     <section class="wide"><h2>Category contribution by date</h2><div class="note" id="catMixNote"></div>
       <div class="tool" style="margin:8px 0 10px" role="group" aria-label="Categories shown"><span>Show</span><div class="chips" id="ovCatScope"><button data-s="all" aria-pressed="true">All categories</button><button data-s="non" aria-pressed="false">Non-plants</button></div></div>
       <div class="chart" style="height:320px"><canvas id="cCat" role="img" aria-label="Share of sales by category for each date"></canvas></div>
@@ -750,6 +754,36 @@ function drawOverview(){
     {type:"line",label:"7-day average",data:ma,borderColor:c[0],backgroundColor:c[0],borderWidth:3,pointRadius:0,tension:.3,order:1}]},
     options:{plugins:{legend:legendOn(),tooltip:tipMoney},scales:{x:xPlain(),y:yMoney()}}});
   drawCatByDate(c);
+  drawCatSales();
+}
+// Sales value by category (Overview): All, Plant or Non-plant, then one category to see its SKUs. Uses the selected dates and the basis.
+let CSSCOPE=(()=>{try{const v=localStorage.getItem("zcatscope");return["plant","non"].includes(v)?v:"all"}catch(e){return"all"}})();
+let CSCAT="";
+const csIn=cat=>CSSCOPE==="all"||(CSSCOPE==="plant"?isPlant(cat):!isPlant(cat));
+const csVal=s=>{const q=sum(s.q,0,T-1);return BASIS==="qty"?q:BASIS==="lp"?q*(s.lp||0):BASIS==="sp"?q*(s.sp||0):sum(s.v,0,T-1)};
+function drawCatSales(){
+  if(!$("ovSalesOut"))return;
+  $("ovSalesScope").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===CSSCOPE));
+  const skus=DATA.skus.filter(s=>csIn(s.cat||"Unmapped")),byCat={};
+  skus.forEach(s=>{const c=s.cat||"Unmapped",q=sum(s.q,0,T-1);if(q<=0&&csVal(s)<=0)return;
+    const o=byCat[c]||(byCat[c]={cat:c,val:0,q:0,n:0});o.val+=csVal(s);o.q+=q;o.n++});
+  const cats=Object.values(byCat).sort((a,b)=>b.val-a.val),scopeTot=cats.reduce((a,o)=>a+o.val,0);
+  const sel=$("ovSalesCat");
+  if(CSCAT&&!cats.some(o=>o.cat===CSCAT))CSCAT="";
+  sel.innerHTML=`<option value="">All ${CSSCOPE==="all"?"categories":CSSCOPE==="plant"?"plant categories":"non-plant categories"}</option>`+
+    cats.map(o=>`<option value="${esc(o.cat)}">${esc(o.cat==="Unmapped"?"Unmapped (no category yet)":o.cat)}</option>`).join("");
+  sel.value=CSCAT;
+  const rows=CSCAT?skus.filter(s=>(s.cat||"Unmapped")===CSCAT).map(s=>({k:s.name||s.id,val:csVal(s),q:sum(s.q,0,T-1),n:null,id:s.id}))
+      .filter(r=>r.val>0||r.q>0).sort((a,b)=>b.val-a.val)
+    :cats.map(o=>({k:o.cat==="Unmapped"?"Unmapped (no category yet)":o.cat,val:o.val,q:o.q,n:o.n,cat:o.cat}));
+  const pct=v=>scopeTot>0?(v/scopeTot*100):0;
+  const body=rows.map(r=>`<tr${r.cat!=null?` data-cat="${esc(r.cat)}" style="cursor:pointer"`:""}>
+      <td class="l"><div>${esc(r.k)}</div><div style="height:5px;background:var(--acc);border-radius:3px;margin-top:3px;width:${Math.max(0,Math.min(100,pct(r.val))).toFixed(1)}%"></div></td>
+      <td>${fv(r.val)}</td><td>${num(r.q)}</td><td>${pct(r.val).toFixed(1)}%</td>${r.n!=null?`<td>${r.n}</td>`:""}</tr>`).join("");
+  const scopeName=CSSCOPE==="all"?"All sales":CSSCOPE==="plant"?"Plant sales":"Non-plant sales";
+  $("ovSalesOut").innerHTML=`<div class="note" style="margin:0 0 6px">${esc(scopeName)} for ${lbl(0)}${T>1?" – "+lbl(T-1):""}: <b>${fv(scopeTot)}</b>${CSCAT?` · ${esc(CSCAT==="Unmapped"?"Unmapped":CSCAT)}`:""}</div>
+    <table><thead><tr><th class="l">${CSCAT?"SKU":"Category"}</th><th>${BASIS==="qty"?"Units":"Sales"}</th><th>${BASIS==="qty"?"Sales":"Units"}</th><th>Share</th>${CSCAT?"":"<th>SKUs sold</th>"}</tr></thead>
+    <tbody>${body||`<tr><td class="l" colspan="5">No sales in this range.</td></tr>`}</tbody></table>`;
 }
 function catMixNote(){
   const un=DATA.skus.filter(s=>s.cat==="Unmapped"&&sum(s.q,0,T-1)>0),non=OVSCOPE==="non";
@@ -2479,6 +2513,9 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.
 const dateChanged=()=>{const f=$("dFrom").value,t2=$("dTo").value;if(f&&t2)setRange({mode:"custom",from:f,to:t2})};
 $("dFrom").onchange=dateChanged;
 $("cCat").addEventListener("mousedown",e=>{if(e.shiftKey)e.preventDefault()});   // Shift+click picks a range, not page text
+$("ovSalesScope").querySelectorAll("button").forEach(b=>b.onclick=()=>{CSSCOPE=b.dataset.s;CSCAT="";try{localStorage.setItem("zcatscope",CSSCOPE)}catch(e){}drawCatSales()});
+$("ovSalesCat").onchange=e=>{CSCAT=e.target.value;drawCatSales()};
+$("ovSalesOut").onclick=e=>{const r=e.target.closest("tr[data-cat]");if(r){CSCAT=r.dataset.cat;drawCatSales()}};
 $("ovCatScope").querySelectorAll("button").forEach(b=>{b.onclick=()=>setOvScope(b.dataset.s);b.setAttribute("aria-pressed",b.dataset.s===OVSCOPE)});
 $("ovCatFrom").onchange=$("ovCatTo").onchange=ovCatBox;$("ovCatFrom").onblur=$("ovCatTo").onblur=()=>setTimeout(ovCatBoxes);$("dTo").onchange=dateChanged;
 try{const b=localStorage.getItem("zbasis");if(["lp","sp","gmv"].includes(b))BASIS=b}catch(e){}
